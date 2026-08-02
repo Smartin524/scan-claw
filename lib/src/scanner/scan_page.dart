@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'multi_code_overlay.dart';
@@ -27,6 +28,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     formats: const <BarcodeFormat>[BarcodeFormat.qrCode],
     returnImage: true,
   );
+  final ImagePicker _imagePicker = ImagePicker();
   final ScanResultLauncher _launcher = const ScanResultLauncher();
   late final Future<ScanHistoryRepository> _historyRepository;
   final Map<String, DetectedCodeTarget> _bufferedTargets =
@@ -37,6 +39,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   bool _cameraSuspended = false;
   bool _historyOpen = false;
   bool _launchingExternalApp = false;
+  bool _pickingGalleryImage = false;
   bool _torchEnabled = false;
   CameraLensType _selectedLens = CameraLensType.any;
   Set<CameraLensType> _supportedLenses = const <CameraLensType>{};
@@ -107,7 +110,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
         if (_launchingExternalApp) {
           _launchingExternalApp = false;
           unawaited(_resumeAfterExternalApp());
-        } else if (_pendingTargets == null) {
+        } else if (!_pickingGalleryImage && _pendingTargets == null) {
           unawaited(_resumeCamera());
         }
         return;
@@ -294,6 +297,82 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _scanGalleryImage() async {
+    if (_handlingResult) return;
+
+    _handlingResult = true;
+    _pickingGalleryImage = true;
+    _clearDetectionBuffer();
+    try {
+      await _controller.stop();
+    } on MobileScannerException {
+      // The camera can already be stopped during a lifecycle transition.
+    }
+
+    XFile? image;
+    try {
+      image = await _imagePicker.pickImage(source: ImageSource.gallery);
+    } on PlatformException {
+      _showMessage('无法打开图库');
+    } finally {
+      _pickingGalleryImage = false;
+    }
+    if (!mounted) return;
+
+    if (image == null) {
+      _handlingResult = false;
+      await _resumeCamera();
+      return;
+    }
+
+    BarcodeCapture? capture;
+    try {
+      capture = await _controller.analyzeImage(
+        image.path,
+        formats: const <BarcodeFormat>[BarcodeFormat.qrCode],
+      );
+    } on MobileScannerBarcodeException {
+      // Handled below as an image without a readable QR code.
+    }
+    if (!mounted) return;
+
+    final targets = <ScanTarget>[];
+    final seenValues = <String>{};
+    for (final barcode in capture?.barcodes ?? const <Barcode>[]) {
+      final value = barcode.rawValue?.trim();
+      if (value != null && value.isNotEmpty && seenValues.add(value)) {
+        targets.add(resolveScanTarget(value));
+      }
+    }
+
+    if (targets.isEmpty) {
+      _handlingResult = false;
+      _showMessage('图片中未识别到二维码');
+      await _resumeCamera();
+      return;
+    }
+
+    if (targets.length == 1) {
+      _handlingResult = false;
+      await _openValue(targets.single.rawValue);
+      return;
+    }
+
+    final selected = await showModalBottomSheet<ScanTarget>(
+      context: context,
+      showDragHandle: true,
+      builder: (BuildContext context) => _GalleryCodePicker(targets: targets),
+    );
+    if (!mounted) return;
+
+    _handlingResult = false;
+    if (selected != null) {
+      await _openValue(selected.rawValue);
+    } else {
+      await _resumeCamera();
+    }
+  }
+
   void _showMessage(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -413,6 +492,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
       x3Available: _supportedLenses.contains(CameraLensType.x3),
       x6Available: _supportedLenses.contains(CameraLensType.x6),
       onToggleTorch: _toggleTorch,
+      onPickGallery: _scanGalleryImage,
       onSelectedLens: _selectLens,
     );
   }
@@ -446,6 +526,58 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   }
 }
 
+class _GalleryCodePicker extends StatelessWidget {
+  const _GalleryCodePicker({required this.targets});
+
+  final List<ScanTarget> targets;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 480),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 4, 20, 12),
+              child: Text(
+                '图片中检测到多个二维码',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+            ),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                itemCount: targets.length,
+                separatorBuilder:
+                    (BuildContext context, int index) =>
+                        const Divider(height: 1),
+                itemBuilder: (BuildContext context, int index) {
+                  final target = targets[index];
+                  return ListTile(
+                    leading: CircleAvatar(child: Text('${index + 1}')),
+                    title: Text('用${target.destinationLabel}打开'),
+                    subtitle: Text(
+                      target.rawValue,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: const Icon(Icons.north_east_rounded),
+                    onTap: () => Navigator.pop(context, target),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _ScannerControls extends StatelessWidget {
   const _ScannerControls({
     required this.torchEnabled,
@@ -453,6 +585,7 @@ class _ScannerControls extends StatelessWidget {
     required this.x3Available,
     required this.x6Available,
     required this.onToggleTorch,
+    required this.onPickGallery,
     required this.onSelectedLens,
   });
 
@@ -461,6 +594,7 @@ class _ScannerControls extends StatelessWidget {
   final bool x3Available;
   final bool x6Available;
   final VoidCallback onToggleTorch;
+  final VoidCallback onPickGallery;
   final ValueChanged<CameraLensType> onSelectedLens;
 
   @override
@@ -510,6 +644,13 @@ class _ScannerControls extends StatelessWidget {
             selected: selectedLens == CameraLensType.x6,
             enabled: x6Available,
             onPressed: () => onSelectedLens(CameraLensType.x6),
+          ),
+          const SizedBox(width: 4),
+          _ControlButton(
+            tooltip: '从图库扫码',
+            icon: Icons.photo_library_outlined,
+            selected: false,
+            onPressed: onPickGallery,
           ),
         ],
       ),
