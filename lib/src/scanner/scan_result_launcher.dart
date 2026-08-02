@@ -6,33 +6,69 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'scan_target.dart';
 
-enum LaunchOutcome { chrome, externalBrowser, failed }
+enum LaunchOutcome { chrome, externalBrowser, wechat, alipay, failed }
 
 class ScanResultLauncher {
   const ScanResultLauncher();
 
   static const _chromePackage = 'com.android.chrome';
+  static const _wechatPackage = 'com.tencent.mm';
+  static const _alipayPackage = 'com.eg.android.AlipayGphone';
 
   Future<LaunchOutcome> open(String rawValue) async {
     final target = resolveScanTarget(rawValue);
 
     if (Platform.isAndroid) {
-      try {
-        await AndroidIntent(
-          action: 'android.intent.action.VIEW',
-          category: 'android.intent.category.BROWSABLE',
-          data: target.uri.toString(),
-          package: _chromePackage,
-        ).launch();
-        return LaunchOutcome.chrome;
-      } on PlatformException {
-        // Chrome may not be installed or may be disabled on some ColorOS ROMs.
-      }
+      final appOutcome = await _openAndroidApp(target);
+      if (appOutcome != null) return appOutcome;
     }
+
+    return _openWebFallback(target);
+  }
+
+  Future<LaunchOutcome?> _openAndroidApp(ScanTarget target) async {
+    final (package, data, outcome) = switch (target.destination) {
+      ScanDestination.wechat => (
+        _wechatPackage,
+        target.uri,
+        LaunchOutcome.wechat,
+      ),
+      ScanDestination.alipay => (
+        _alipayPackage,
+        buildAlipayRoute(target.rawValue),
+        LaunchOutcome.alipay,
+      ),
+      ScanDestination.chrome => (
+        _chromePackage,
+        target.uri,
+        LaunchOutcome.chrome,
+      ),
+    };
+
+    try {
+      await AndroidIntent(
+        action: 'android.intent.action.VIEW',
+        category: 'android.intent.category.BROWSABLE',
+        data: data.toString(),
+        package: package,
+      ).launch();
+      return outcome;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  Future<LaunchOutcome> _openWebFallback(ScanTarget target) async {
+    final fallbackUri =
+        target.uri.scheme == 'http' || target.uri.scheme == 'https'
+            ? target.uri
+            : Uri.https('www.google.com', '/search', <String, String>{
+              'q': target.rawValue,
+            });
 
     try {
       final launched = await launchUrl(
-        target.uri,
+        fallbackUri,
         mode: LaunchMode.externalApplication,
       );
       return launched ? LaunchOutcome.externalBrowser : LaunchOutcome.failed;
@@ -40,4 +76,20 @@ class ScanResultLauncher {
       return LaunchOutcome.failed;
     }
   }
+}
+
+Uri buildAlipayRoute(String rawValue) {
+  final parsed = Uri.tryParse(rawValue);
+  if (parsed?.scheme.toLowerCase() == 'alipays') return parsed!;
+
+  return Uri(
+    scheme: 'alipays',
+    host: 'platformapi',
+    path: '/startapp',
+    queryParameters: <String, String>{
+      'appId': '10000007',
+      'actionType': 'route',
+      'qrcode': rawValue,
+    },
+  );
 }

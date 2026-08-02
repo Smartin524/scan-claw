@@ -1,33 +1,93 @@
-class ScanTarget {
-  const ScanTarget({required this.uri, required this.isSearch});
+enum ScanDestination { chrome, wechat, alipay }
 
+class ScanTarget {
+  const ScanTarget({
+    required this.rawValue,
+    required this.uri,
+    required this.destination,
+    this.isSearch = false,
+  });
+
+  final String rawValue;
   final Uri uri;
+  final ScanDestination destination;
   final bool isSearch;
+
+  String get destinationLabel => switch (destination) {
+    ScanDestination.chrome => 'Chrome',
+    ScanDestination.wechat => '微信',
+    ScanDestination.alipay => '支付宝',
+  };
 }
 
-/// Converts barcode text into a safe web target.
+/// Resolves a QR payload to a deliberately small set of trusted destinations.
 ///
-/// HTTP(S) links are opened directly. Domain-like values receive an HTTPS
-/// scheme. Everything else becomes a Google search, so arbitrary schemes such
-/// as `intent:` and `javascript:` are never executed by the app.
+/// WeChat and Alipay payment links are routed to their own apps. Ordinary web
+/// links stay in Chrome. Non-web or otherwise unclassified payloads are handed
+/// to Alipay as the preferred universal QR handler.
 ScanTarget resolveScanTarget(String rawValue) {
   final value = rawValue.trim();
   final parsed = Uri.tryParse(value);
 
+  if (parsed != null && _isWechatTarget(parsed)) {
+    return ScanTarget(
+      rawValue: value,
+      uri: parsed,
+      destination: ScanDestination.wechat,
+    );
+  }
+
+  if (parsed != null && _isAlipayTarget(parsed)) {
+    return ScanTarget(
+      rawValue: value,
+      uri: parsed,
+      destination: ScanDestination.alipay,
+    );
+  }
+
   if (parsed != null &&
       (parsed.scheme == 'http' || parsed.scheme == 'https') &&
       parsed.host.isNotEmpty) {
-    return ScanTarget(uri: parsed, isSearch: false);
+    return ScanTarget(
+      rawValue: value,
+      uri: parsed,
+      destination: ScanDestination.chrome,
+    );
   }
 
   if (_looksLikeDomain(value)) {
-    return ScanTarget(uri: Uri.parse('https://$value'), isSearch: false);
+    return ScanTarget(
+      rawValue: value,
+      uri: Uri.parse('https://$value'),
+      destination: ScanDestination.chrome,
+    );
   }
 
   return ScanTarget(
+    rawValue: value,
     uri: Uri.https('www.google.com', '/search', <String, String>{'q': value}),
+    destination: ScanDestination.alipay,
     isSearch: true,
   );
+}
+
+bool _isWechatTarget(Uri uri) {
+  final scheme = uri.scheme.toLowerCase();
+  final host = uri.host.toLowerCase();
+  return scheme == 'weixin' ||
+      scheme == 'wxp' ||
+      host == 'wx.tenpay.com' ||
+      host.endsWith('.wx.tenpay.com') ||
+      host == 'payapp.weixin.qq.com';
+}
+
+bool _isAlipayTarget(Uri uri) {
+  final scheme = uri.scheme.toLowerCase();
+  final host = uri.host.toLowerCase();
+  return scheme == 'alipays' ||
+      host == 'qr.alipay.com' ||
+      host.endsWith('.qr.alipay.com') ||
+      host == 'render.alipay.com';
 }
 
 bool _looksLikeDomain(String value) {
