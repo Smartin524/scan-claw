@@ -81,4 +81,22 @@ void main() {
       expect(buildAlipayRoute(value).toString(), value);
     });
   });
+
+  group('buildWeChatRoute', () {
+    test('converts official account QR links to the WeChat QR scheme', () {
+      final route = buildWeChatRoute(
+        Uri.parse('https://weixin.qq.com/r/bjh8ZLjE7_WQrfwH9218'),
+      );
+
+      expect(route.toString(), 'weixin://qr/bjh8ZLjE7_WQrfwH9218');
+    });
+
+    test('keeps existing WeChat schemes unchanged', () {
+      final route = buildWeChatRoute(
+        Uri.parse('weixin://wxpay/bizpayurl?pr=example'),
+      );
+
+      expect(route.toString(), 'weixin://wxpay/bizpayurl?pr=example');
+    });
+  });
 }

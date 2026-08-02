@@ -30,7 +30,7 @@ class ScanResultLauncher {
     final (package, data, outcome) = switch (target.destination) {
       ScanDestination.wechat => (
         _wechatPackage,
-        target.uri,
+        buildWeChatRoute(target.uri),
         LaunchOutcome.wechat,
       ),
       ScanDestination.alipay => (
@@ -76,6 +76,18 @@ class ScanResultLauncher {
       return LaunchOutcome.failed;
     }
   }
+}
+
+Uri buildWeChatRoute(Uri uri) {
+  final host = uri.host.toLowerCase();
+  final pathSegments = uri.pathSegments;
+  if ((uri.scheme == 'http' || uri.scheme == 'https') &&
+      host == 'weixin.qq.com' &&
+      pathSegments.length == 2 &&
+      pathSegments.first == 'r') {
+    return Uri(scheme: 'weixin', host: 'qr', path: '/${pathSegments.last}');
+  }
+  return uri;
 }
 
 Uri buildAlipayRoute(String rawValue) {
