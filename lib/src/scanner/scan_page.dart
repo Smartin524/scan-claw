@@ -10,6 +10,7 @@ import 'scan_history.dart';
 import 'scan_history_page.dart';
 import 'scan_result_launcher.dart';
 import 'scan_target.dart';
+import 'shared_image_receiver.dart';
 
 class ScanPage extends StatefulWidget {
   const ScanPage({super.key});
@@ -30,6 +31,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   );
   final ImagePicker _imagePicker = ImagePicker();
   final ScanResultLauncher _launcher = const ScanResultLauncher();
+  final SharedImageReceiver _sharedImageReceiver = SharedImageReceiver();
   late final Future<ScanHistoryRepository> _historyRepository;
   final Map<String, DetectedCodeTarget> _bufferedTargets =
       <String, DetectedCodeTarget>{};
@@ -56,10 +58,19 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     super.initState();
     _historyRepository = ScanHistoryRepository.create();
     WidgetsBinding.instance.addObserver(this);
+    _sharedImageReceiver.listen(_scanSharedImage);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_loadSupportedLenses());
       unawaited(_loadScanHistory());
+      unawaited(_consumeInitialSharedImage());
     });
+  }
+
+  Future<void> _consumeInitialSharedImage() async {
+    final path = await _sharedImageReceiver.takeInitialImage();
+    if (path != null && mounted) {
+      await _scanSharedImage(path);
+    }
   }
 
   Future<void> _loadScanHistory() async {
@@ -110,7 +121,9 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
         if (_launchingExternalApp) {
           _launchingExternalApp = false;
           unawaited(_resumeAfterExternalApp());
-        } else if (!_pickingGalleryImage && _pendingTargets == null) {
+        } else if (!_pickingGalleryImage &&
+            !_handlingResult &&
+            _pendingTargets == null) {
           unawaited(_resumeCamera());
         }
         return;
@@ -325,10 +338,45 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
       return;
     }
 
+    await _analyzeImage(image.path);
+  }
+
+  Future<void> _scanSharedImage(String path) async {
+    if (!mounted) {
+      await _sharedImageReceiver.release(path);
+      return;
+    }
+    if (_handlingResult) {
+      await _sharedImageReceiver.release(path);
+      _showMessage('请先完成当前扫码');
+      return;
+    }
+
+    if (_historyOpen) {
+      Navigator.of(context).pop();
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    _handlingResult = true;
+    _clearDetectionBuffer();
+    try {
+      await _controller.stop();
+    } on MobileScannerException {
+      // The camera can already be stopped during a lifecycle transition.
+    }
+
+    try {
+      await _analyzeImage(path);
+    } finally {
+      await _sharedImageReceiver.release(path);
+    }
+  }
+
+  Future<void> _analyzeImage(String path) async {
     BarcodeCapture? capture;
     try {
       capture = await _controller.analyzeImage(
-        image.path,
+        path,
         formats: const <BarcodeFormat>[BarcodeFormat.qrCode],
       );
     } on MobileScannerBarcodeException {
@@ -383,6 +431,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     _clearDetectionBuffer();
+    _sharedImageReceiver.dispose();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_controller.dispose());
     super.dispose();
@@ -484,7 +533,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
       ),
     );
 
-    if (mounted && _pendingTargets == null) {
+    if (mounted && !_handlingResult && _pendingTargets == null) {
       await _resumeCamera();
     }
     if (mounted) {
