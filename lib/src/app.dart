@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'scanner/scan_page.dart';
+import 'theme/app_colors.dart';
 
 class ScanShrimpApp extends StatelessWidget {
   const ScanShrimpApp({super.key});
@@ -23,10 +24,10 @@ ThemeData _buildTheme(Brightness brightness) {
   return ThemeData(
     brightness: brightness,
     colorScheme: ColorScheme.fromSeed(
-      seedColor: const Color(0xFFFF6B4A),
+      seedColor: AppColors.brand,
       brightness: brightness,
     ),
-    scaffoldBackgroundColor: isDark ? Colors.black : const Color(0xFFF8F6F3),
+    scaffoldBackgroundColor: isDark ? Colors.black : const Color(0xFFF6F8FC),
     useMaterial3: true,
   );
 }

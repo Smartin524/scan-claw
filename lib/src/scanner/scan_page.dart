@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../theme/app_colors.dart';
 import 'multi_code_overlay.dart';
 import 'scan_history.dart';
 import 'scan_history_page.dart';
@@ -741,7 +742,7 @@ class _ControlButton extends StatelessWidget {
         child: SizedBox.square(
           dimension: 52,
           child: Material(
-            color: selected ? const Color(0xFFFF6B4A) : Colors.transparent,
+            color: selected ? AppColors.brand : Colors.transparent,
             borderRadius: BorderRadius.circular(26),
             child: InkWell(
               onTap: enabled ? onPressed : null,
@@ -794,7 +795,7 @@ class _ScannerShadePainter extends CustomPainter {
 
     final cornerPaint =
         Paint()
-          ..color = const Color(0xFFFF6B4A)
+          ..color = AppColors.brand
           ..strokeWidth = 4
           ..strokeCap = StrokeCap.round
           ..style = PaintingStyle.stroke;

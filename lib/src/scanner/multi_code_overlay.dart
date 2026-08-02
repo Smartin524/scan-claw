@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../theme/app_colors.dart';
 import 'scan_target.dart';
 
 class DetectedCodeTarget {
@@ -331,5 +332,5 @@ class _MultiCodeHint extends StatelessWidget {
 Color _destinationColor(ScanDestination destination) => switch (destination) {
   ScanDestination.wechat => const Color(0xFF24C267),
   ScanDestination.alipay => const Color(0xFF2C86FF),
-  ScanDestination.chrome => const Color(0xFFFF6B4A),
+  ScanDestination.chrome => AppColors.brand,
 };

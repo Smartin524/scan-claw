@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../theme/app_colors.dart';
 import 'scan_history.dart';
 import 'scan_target.dart';
 
@@ -104,10 +105,7 @@ class _HistoryRow extends StatelessWidget {
         Icons.account_balance_wallet_rounded,
         const Color(0xFF1677FF),
       ),
-      ScanDestination.chrome => (
-        Icons.language_rounded,
-        const Color(0xFFFF6B4A),
-      ),
+      ScanDestination.chrome => (Icons.language_rounded, AppColors.brand),
     };
 
     return Material(
