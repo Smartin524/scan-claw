@@ -44,6 +44,20 @@ void main() {
       expect(target.uri.scheme, 'weixin');
     });
 
+    test('routes WeChat official account links to WeChat', () {
+      final target = resolveScanTarget(
+        'https://mp.weixin.qq.com/mp/profile_ext?action=home',
+      );
+
+      expect(target.destination, ScanDestination.wechat);
+    });
+
+    test('routes Mini Program URL Links to WeChat', () {
+      final target = resolveScanTarget('https://wxaurl.cn/example');
+
+      expect(target.destination, ScanDestination.wechat);
+    });
+
     test('routes Alipay payment links to Alipay', () {
       final target = resolveScanTarget('https://qr.alipay.com/example');
 

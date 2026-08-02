@@ -76,6 +76,10 @@ bool _isWechatTarget(Uri uri) {
   final host = uri.host.toLowerCase();
   return scheme == 'weixin' ||
       scheme == 'wxp' ||
+      host == 'weixin.qq.com' ||
+      host.endsWith('.weixin.qq.com') ||
+      host == 'wxaurl.cn' ||
+      host.endsWith('.wxaurl.cn') ||
       host == 'wx.tenpay.com' ||
       host.endsWith('.wx.tenpay.com') ||
       host == 'payapp.weixin.qq.com';
