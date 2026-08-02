@@ -55,7 +55,7 @@ class MultiCodeOverlay extends StatelessWidget {
               ),
             SafeArea(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 72),
                 child: Column(
                   children: <Widget>[
                     const Spacer(),
