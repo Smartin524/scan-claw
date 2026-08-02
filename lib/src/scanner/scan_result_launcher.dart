@@ -27,10 +27,15 @@ class ScanResultLauncher {
   }
 
   Future<LaunchOutcome?> _openAndroidApp(ScanTarget target) async {
+    if (target.destination == ScanDestination.wechat &&
+        shouldOpenWeChatScanner(target.uri)) {
+      return _openWeChatScanner();
+    }
+
     final (package, data, outcome) = switch (target.destination) {
       ScanDestination.wechat => (
         _wechatPackage,
-        buildWeChatRoute(target.uri),
+        target.uri,
         LaunchOutcome.wechat,
       ),
       ScanDestination.alipay => (
@@ -58,6 +63,21 @@ class ScanResultLauncher {
     }
   }
 
+  Future<LaunchOutcome?> _openWeChatScanner() async {
+    try {
+      await const AndroidIntent(
+        action: 'com.tencent.mm.ui.ShortCutDispatchAction',
+        package: _wechatPackage,
+        arguments: <String, String>{
+          'LauncherUI.Shortcut.LaunchType': 'launch_type_scan_qrcode',
+        },
+      ).launch();
+      return LaunchOutcome.wechat;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   Future<LaunchOutcome> _openWebFallback(ScanTarget target) async {
     final fallbackUri =
         target.uri.scheme == 'http' || target.uri.scheme == 'https'
@@ -78,16 +98,13 @@ class ScanResultLauncher {
   }
 }
 
-Uri buildWeChatRoute(Uri uri) {
+bool shouldOpenWeChatScanner(Uri uri) {
   final host = uri.host.toLowerCase();
   final pathSegments = uri.pathSegments;
-  if ((uri.scheme == 'http' || uri.scheme == 'https') &&
+  return (uri.scheme == 'http' || uri.scheme == 'https') &&
       host == 'weixin.qq.com' &&
       pathSegments.length == 2 &&
-      pathSegments.first == 'r') {
-    return Uri.parse('weixin://dl/scan');
-  }
-  return uri;
+      pathSegments.first == 'r';
 }
 
 Uri buildAlipayRoute(String rawValue) {

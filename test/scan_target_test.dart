@@ -82,21 +82,21 @@ void main() {
     });
   });
 
-  group('buildWeChatRoute', () {
-    test('opens the WeChat scanner for official account QR links', () {
-      final route = buildWeChatRoute(
+  group('shouldOpenWeChatScanner', () {
+    test('recognizes official account QR links', () {
+      final shouldOpen = shouldOpenWeChatScanner(
         Uri.parse('https://weixin.qq.com/r/bjh8ZLjE7_WQrfwH9218'),
       );
 
-      expect(route.toString(), 'weixin://dl/scan');
+      expect(shouldOpen, isTrue);
     });
 
-    test('keeps existing WeChat schemes unchanged', () {
-      final route = buildWeChatRoute(
+    test('does not intercept existing WeChat schemes', () {
+      final shouldOpen = shouldOpenWeChatScanner(
         Uri.parse('weixin://wxpay/bizpayurl?pr=example'),
       );
 
-      expect(route.toString(), 'weixin://wxpay/bizpayurl?pr=example');
+      expect(shouldOpen, isFalse);
     });
   });
 }
