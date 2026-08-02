@@ -83,6 +83,8 @@ class MobileScanner(
     private var detectionTimeout: Long = 250
     private var returnImage = false
     private var isPaused = false
+    private var isDisposed = false
+    private var startGeneration = 0
 
     companion object {
         // Configure the `ProcessCameraProvider` to only log errors.
@@ -360,6 +362,9 @@ class MobileScanner(
         invertImage: Boolean,
         initialZoom: Double?,
     ) {
+        if (isDisposed) return
+
+        val generation = ++startGeneration
         this.detectionSpeed = detectionSpeed
         this.detectionTimeout = detectionTimeout
         this.returnImage = returnImage
@@ -401,6 +406,10 @@ class MobileScanner(
         val mainExecutor = ContextCompat.getMainExecutor(activity)
 
         cameraProviderFuture.addListener({
+            if (isDisposed || generation != startGeneration || activity.isFinishing || activity.isDestroyed) {
+                return@addListener
+            }
+
             cameraProvider = cameraProviderFuture.get()
             val numberOfCameras = cameraProvider?.availableCameraInfos?.size
 
@@ -546,8 +555,11 @@ class MobileScanner(
      * Stop barcode scanning.
      */
     fun stop(force: Boolean = false) {
+        // Invalidate an asynchronous start before releasing its resources.
+        startGeneration++
+
         if (!force) {
-            if (!isPaused && isStopped()) {
+            if (!isPaused && isStopped() && scanner == null) {
                 throw AlreadyStopped()
             }
         }
@@ -693,10 +705,8 @@ class MobileScanner(
      * Dispose of this scanner instance.
      */
     fun dispose() {
-        if (isStopped()) {
-            return
-        }
-
-        stop() // Defer to the stop method, which disposes all resources anyway.
+        isDisposed = true
+        startGeneration++
+        releaseCamera()
     }
 }

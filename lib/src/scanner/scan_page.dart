@@ -26,7 +26,8 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   final ScanResultLauncher _launcher = const ScanResultLauncher();
 
   bool _handlingResult = false;
-  bool _leftForBrowser = false;
+  bool _cameraSuspended = false;
+  bool _launchingExternalApp = false;
   bool _torchEnabled = false;
   CameraLensType _selectedLens = CameraLensType.any;
   Set<CameraLensType> _supportedLenses = const <CameraLensType>{};
@@ -38,7 +39,9 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_loadSupportedLenses());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_loadSupportedLenses());
+    });
   }
 
   Future<void> _loadSupportedLenses() async {
@@ -56,21 +59,34 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) {
-      _leftForBrowser = _handlingResult;
-      unawaited(_controller.stop());
-      return;
-    }
+    switch (state) {
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+        if (!_cameraSuspended) {
+          _cameraSuspended = true;
+          unawaited(_controller.stop());
+        }
+        return;
+      case AppLifecycleState.resumed:
+        if (!_cameraSuspended) return;
+        _cameraSuspended = false;
 
-    if (state == AppLifecycleState.resumed && _leftForBrowser) {
-      _leftForBrowser = false;
-      unawaited(_resumeAfterBrowser());
+        if (_launchingExternalApp) {
+          _launchingExternalApp = false;
+          unawaited(_resumeAfterExternalApp());
+        } else if (_pendingTargets == null) {
+          unawaited(_resumeCamera());
+        }
+        return;
+      case AppLifecycleState.detached:
+        return;
     }
   }
 
-  Future<void> _resumeAfterBrowser() async {
+  Future<void> _resumeAfterExternalApp() async {
     // Give the user time to move the phone away from the previous QR code.
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    await Future<void>.delayed(const Duration(milliseconds: 600));
     if (!mounted) return;
 
     _handlingResult = false;
@@ -78,6 +94,12 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
       _pendingTargets = null;
       _frozenImage = null;
     });
+    await _resumeCamera();
+  }
+
+  Future<void> _resumeCamera() async {
+    if (!mounted || _pendingTargets != null) return;
+
     try {
       await _startSelectedCamera();
     } on MobileScannerException {
@@ -122,10 +144,12 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     HapticFeedback.mediumImpact();
     await _controller.stop();
 
+    _launchingExternalApp = true;
     final outcome = await _launcher.open(value);
     if (!mounted) return;
 
     if (outcome == LaunchOutcome.failed) {
+      _launchingExternalApp = false;
       _handlingResult = false;
       await Clipboard.setData(ClipboardData(text: value));
       if (!mounted) return;
