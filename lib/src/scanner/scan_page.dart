@@ -155,11 +155,16 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
       body: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          MobileScanner(
-            controller: _controller,
-            onDetect: _handleDetection,
-            tapToFocus: true,
-            errorBuilder: _buildCameraError,
+          LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              return MobileScanner(
+                controller: _controller,
+                onDetect: _handleDetection,
+                scanWindow: _scannerFrameFor(constraints.biggest),
+                tapToFocus: true,
+                errorBuilder: _buildCameraError,
+              );
+            },
           ),
           const _ScannerShade(),
           SafeArea(
@@ -377,12 +382,7 @@ class _ScannerShade extends StatelessWidget {
 class _ScannerShadePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final frameSize = (size.width * 0.72).clamp(240.0, 330.0);
-    final frame = Rect.fromCenter(
-      center: Offset(size.width / 2, size.height * 0.43),
-      width: frameSize,
-      height: frameSize,
-    );
+    final frame = _scannerFrameFor(size);
     final framePath =
         Path()
           ..addRRect(RRect.fromRectAndRadius(frame, const Radius.circular(28)));
@@ -453,4 +453,13 @@ class _ScannerShadePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ScannerShadePainter oldDelegate) => false;
+}
+
+Rect _scannerFrameFor(Size size) {
+  final frameSize = (size.width * 0.72).clamp(240.0, 330.0);
+  return Rect.fromCenter(
+    center: Offset(size.width / 2, size.height * 0.43),
+    width: frameSize,
+    height: frameSize,
+  );
 }
