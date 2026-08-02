@@ -2,6 +2,6 @@
 <inset xmlns:android="http://schemas.android.com/apk/res/android"
     android:drawable="@drawable/ic_launcher_foreground_art"
     android:insetLeft="6dp"
-    android:insetTop="6dp"
+    android:insetTop="10dp"
     android:insetRight="6dp"
-    android:insetBottom="6dp" />
+    android:insetBottom="2dp" />
