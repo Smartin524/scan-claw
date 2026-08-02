@@ -452,10 +452,17 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   Widget _buildHistoryAction() {
     return Align(
       alignment: Alignment.centerRight,
-      child: IconButton.filledTonal(
-        tooltip: '扫描历史',
-        onPressed: _openScanHistory,
-        icon: const Icon(Icons.history_rounded, size: 21),
+      child: SizedBox.square(
+        dimension: 52,
+        child: IconButton(
+          tooltip: '扫描历史',
+          style: IconButton.styleFrom(
+            foregroundColor: Colors.white,
+            backgroundColor: Colors.transparent,
+          ),
+          onPressed: _openScanHistory,
+          icon: const Icon(Icons.history_rounded, size: 22),
+        ),
       ),
     );
   }
