@@ -25,7 +25,6 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     detectionSpeed: DetectionSpeed.noDuplicates,
     facing: CameraFacing.back,
     formats: const <BarcodeFormat>[BarcodeFormat.qrCode],
-    autoZoom: true,
     returnImage: true,
   );
   final ScanResultLauncher _launcher = const ScanResultLauncher();
@@ -486,20 +485,20 @@ class _ScannerControls extends StatelessWidget {
           ),
           const SizedBox(width: 4),
           _ControlButton(
-            label: '自动',
+            label: '×1',
             selected: selectedLens == CameraLensType.any,
             onPressed: () => onSelectedLens(CameraLensType.any),
           ),
           const SizedBox(width: 4),
           _ControlButton(
-            label: 'x3',
+            label: '×3',
             selected: selectedLens == CameraLensType.x3,
             enabled: x3Available,
             onPressed: () => onSelectedLens(CameraLensType.x3),
           ),
           const SizedBox(width: 4),
           _ControlButton(
-            label: 'x6',
+            label: '×6',
             selected: selectedLens == CameraLensType.x6,
             enabled: x6Available,
             onPressed: () => onSelectedLens(CameraLensType.x6),
