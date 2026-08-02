@@ -37,6 +37,7 @@ dependencies:
   mobile_scanner:
     path: packages/mobile_scanner
   android_intent_plus: ^6.0.0
+  shared_preferences: ^2.5.3
   url_launcher: ^6.3.2
 
 dev_dependencies:

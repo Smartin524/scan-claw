@@ -56,15 +56,15 @@ class MultiCodeOverlay extends StatelessWidget {
               ),
             SafeArea(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    _CancelButton(onPressed: onCancel),
                     const Spacer(),
-                    Align(
-                      alignment: Alignment.bottomCenter,
-                      child: _MultiCodeHint(count: mappedTargets.length),
+                    _MultiCodeHint(count: mappedTargets.length),
+                    const SizedBox(height: 10),
+                    _CancelButton(
+                      key: const ValueKey<String>('rescan-button'),
+                      onPressed: onCancel,
                     ),
                   ],
                 ),
@@ -234,7 +234,7 @@ class _TargetLabel extends StatelessWidget {
 }
 
 class _CancelButton extends StatelessWidget {
-  const _CancelButton({required this.onPressed});
+  const _CancelButton({required this.onPressed, super.key});
 
   final VoidCallback onPressed;
 

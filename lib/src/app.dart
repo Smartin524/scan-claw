@@ -10,16 +10,23 @@ class ScanShrimpApp extends StatelessWidget {
     return MaterialApp(
       title: '扫码虾',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFFFF6B4A),
-          brightness: Brightness.dark,
-        ),
-        scaffoldBackgroundColor: Colors.black,
-        useMaterial3: true,
-      ),
+      theme: _buildTheme(Brightness.light),
+      darkTheme: _buildTheme(Brightness.dark),
+      themeMode: ThemeMode.system,
       home: const ScanPage(),
     );
   }
+}
+
+ThemeData _buildTheme(Brightness brightness) {
+  final isDark = brightness == Brightness.dark;
+  return ThemeData(
+    brightness: brightness,
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: const Color(0xFFFF6B4A),
+      brightness: brightness,
+    ),
+    scaffoldBackgroundColor: isDark ? Colors.black : const Color(0xFFF8F6F3),
+    useMaterial3: true,
+  );
 }

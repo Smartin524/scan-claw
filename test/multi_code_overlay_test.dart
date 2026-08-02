@@ -68,6 +68,13 @@ void main() {
     expect(find.text('已定位 2 个二维码 · 点标签打开'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
+    final rescanCenter = tester.getCenter(
+      find.byKey(const ValueKey<String>('rescan-button')),
+    );
+    final hintCenter = tester.getCenter(find.text('已定位 2 个二维码 · 点标签打开'));
+    expect(rescanCenter.dx, moreOrLessEquals(200, epsilon: 1));
+    expect(rescanCenter.dy, greaterThan(hintCenter.dy));
+
     await tester.tap(find.text('支付宝'));
     expect(selected?.destination, ScanDestination.alipay);
 

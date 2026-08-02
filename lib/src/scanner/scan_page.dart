@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'multi_code_overlay.dart';
+import 'scan_history.dart';
+import 'scan_history_page.dart';
 import 'scan_result_launcher.dart';
 import 'scan_target.dart';
 
@@ -25,25 +27,45 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     returnImage: true,
   );
   final ScanResultLauncher _launcher = const ScanResultLauncher();
+  late final Future<ScanHistoryRepository> _historyRepository;
 
   bool _handlingResult = false;
   bool _cameraSuspended = false;
+  bool _historyOpen = false;
   bool _launchingExternalApp = false;
   bool _torchEnabled = false;
   CameraLensType _selectedLens = CameraLensType.any;
   Set<CameraLensType> _supportedLenses = const <CameraLensType>{};
   List<DetectedCodeTarget>? _pendingTargets;
+  List<ScanHistoryEntry> _scanHistory = const <ScanHistoryEntry>[];
   Uint8List? _frozenImage;
-  String? _lastValue;
   Size _frozenCaptureSize = Size.zero;
 
   @override
   void initState() {
     super.initState();
+    _historyRepository = ScanHistoryRepository.create();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_loadSupportedLenses());
+      unawaited(_loadScanHistory());
     });
+  }
+
+  Future<void> _loadScanHistory() async {
+    final repository = await _historyRepository;
+    final history = await repository.loadAndPrune();
+    if (mounted) {
+      setState(() => _scanHistory = history);
+    }
+  }
+
+  Future<void> _recordScan(String value) async {
+    final repository = await _historyRepository;
+    final history = await repository.add(value);
+    if (mounted) {
+      setState(() => _scanHistory = history);
+    }
   }
 
   Future<void> _loadSupportedLenses() async {
@@ -147,9 +169,9 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     if (_handlingResult) return;
 
     _handlingResult = true;
-    _lastValue = value;
     HapticFeedback.mediumImpact();
     await _controller.stop();
+    await _recordScan(value);
 
     _launchingExternalApp = true;
     final outcome = await _launcher.open(value);
@@ -260,6 +282,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
               );
             },
           ),
+          if (_historyOpen) const ColoredBox(color: Colors.black),
           if (_frozenImage case final frozenImage?)
             Positioned.fill(
               child: Image.memory(
@@ -282,7 +305,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
                 padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
                 child: Column(
                   children: <Widget>[
-                    _buildCopyAction(),
+                    _buildHistoryAction(),
                     const Spacer(),
                     _buildControls(),
                   ],
@@ -295,25 +318,39 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildCopyAction() {
+  Widget _buildHistoryAction() {
     return Align(
       alignment: Alignment.centerRight,
-      child: AnimatedOpacity(
-        opacity: _lastValue == null ? 0 : 1,
-        duration: const Duration(milliseconds: 180),
-        child: IgnorePointer(
-          ignoring: _lastValue == null,
-          child: IconButton.filledTonal(
-            tooltip: '复制上次结果',
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: _lastValue!));
-              _showMessage('已复制上次扫码结果');
-            },
-            icon: const Icon(Icons.content_copy_rounded, size: 20),
-          ),
-        ),
+      child: IconButton.filledTonal(
+        tooltip: '扫描历史',
+        onPressed: _openScanHistory,
+        icon: const Icon(Icons.history_rounded, size: 21),
       ),
     );
+  }
+
+  Future<void> _openScanHistory() async {
+    setState(() => _historyOpen = true);
+    try {
+      await _controller.stop();
+    } on MobileScannerException {
+      // The camera may already be stopped while QR choices are displayed.
+    }
+    if (!mounted) return;
+
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder:
+            (BuildContext context) => ScanHistoryPage(entries: _scanHistory),
+      ),
+    );
+
+    if (mounted && _pendingTargets == null) {
+      await _resumeCamera();
+    }
+    if (mounted) {
+      setState(() => _historyOpen = false);
+    }
   }
 
   Widget _buildControls() {
