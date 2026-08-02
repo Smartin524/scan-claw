@@ -72,6 +72,21 @@ void main() {
     expect(find.text('已定位 2 个二维码 · 点标签打开'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
+    final firstDot = tester.getRect(
+      find.byKey(const ValueKey<String>('code-dot-0')),
+    );
+    final firstLabel = tester.getRect(
+      find.byKey(const ValueKey<String>('code-label-0')),
+    );
+    final secondDot = tester.getRect(
+      find.byKey(const ValueKey<String>('code-dot-1')),
+    );
+    final secondLabel = tester.getRect(
+      find.byKey(const ValueKey<String>('code-label-1')),
+    );
+    expect(firstDot.top - firstLabel.bottom, moreOrLessEquals(8, epsilon: 1));
+    expect(secondLabel.top - secondDot.bottom, moreOrLessEquals(8, epsilon: 1));
+
     final rescanCenter = tester.getCenter(
       find.byKey(const ValueKey<String>('rescan-button')),
     );

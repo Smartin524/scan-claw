@@ -141,19 +141,21 @@ class _CodeSelectionTarget extends StatelessWidget {
     const labelHeight = 44.0;
     const dotSize = 18.0;
     final bounds = mapped.bounds;
-    final stagger = mapped.index.isOdd ? 50.0 : 0.0;
-    final preferredTop = bounds.top - labelHeight - 10 - stagger;
-    final labelTop =
-        preferredTop >= 82
-            ? preferredTop
-            : (bounds.bottom + 10).clamp(82.0, viewportSize.height - 160);
-    final labelLeft = (bounds.center.dx - labelWidth / 2).clamp(
-      12.0,
-      viewportSize.width - labelWidth - 12,
-    );
     final dotCenter = Offset(
       bounds.center.dx.clamp(dotSize / 2, viewportSize.width - dotSize / 2),
       bounds.center.dy.clamp(dotSize / 2, viewportSize.height - dotSize / 2),
+    );
+    final preferredLabelTop =
+        mapped.index.isEven
+            ? dotCenter.dy - dotSize / 2 - 8 - labelHeight
+            : dotCenter.dy + dotSize / 2 + 8;
+    final labelTop = preferredLabelTop.clamp(
+      82.0,
+      viewportSize.height - labelHeight - 150,
+    );
+    final labelLeft = (dotCenter.dx - labelWidth / 2).clamp(
+      12.0,
+      viewportSize.width - labelWidth - 12,
     );
 
     return Stack(
