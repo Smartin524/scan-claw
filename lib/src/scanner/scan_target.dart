@@ -78,6 +78,8 @@ bool _isWechatTarget(Uri uri) {
       scheme == 'wxp' ||
       host == 'weixin.qq.com' ||
       host.endsWith('.weixin.qq.com') ||
+      host == 'u.wechat.com' ||
+      host.endsWith('.u.wechat.com') ||
       host == 'wxaurl.cn' ||
       host.endsWith('.wxaurl.cn') ||
       host == 'wx.tenpay.com' ||

@@ -98,5 +98,29 @@ void main() {
 
       expect(shouldOpen, isFalse);
     });
+
+    test('does not intercept Mini Program schemes', () {
+      final shouldOpen = shouldOpenWeChatScanner(
+        Uri.parse('weixin://dl/business/?t=example'),
+      );
+
+      expect(shouldOpen, isFalse);
+    });
+
+    test('does not intercept Mini Program URL Links', () {
+      final shouldOpen = shouldOpenWeChatScanner(
+        Uri.parse('https://wxaurl.cn/example'),
+      );
+
+      expect(shouldOpen, isFalse);
+    });
+
+    test('opens the scanner for other WeChat schemes', () {
+      final shouldOpen = shouldOpenWeChatScanner(
+        Uri.parse('weixin://contacts/profile/example'),
+      );
+
+      expect(shouldOpen, isTrue);
+    });
   });
 }

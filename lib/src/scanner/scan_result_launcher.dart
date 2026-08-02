@@ -99,12 +99,30 @@ class ScanResultLauncher {
 }
 
 bool shouldOpenWeChatScanner(Uri uri) {
+  if (_isDirectWeChatPayment(uri) || _isDirectMiniProgram(uri)) {
+    return false;
+  }
+  return true;
+}
+
+bool _isDirectWeChatPayment(Uri uri) {
+  final scheme = uri.scheme.toLowerCase();
   final host = uri.host.toLowerCase();
-  final pathSegments = uri.pathSegments;
-  return (uri.scheme == 'http' || uri.scheme == 'https') &&
-      host == 'weixin.qq.com' &&
-      pathSegments.length == 2 &&
-      pathSegments.first == 'r';
+  return scheme == 'wxp' ||
+      (scheme == 'weixin' && host == 'wxpay') ||
+      host == 'wx.tenpay.com' ||
+      host.endsWith('.wx.tenpay.com') ||
+      host == 'payapp.weixin.qq.com';
+}
+
+bool _isDirectMiniProgram(Uri uri) {
+  final scheme = uri.scheme.toLowerCase();
+  final host = uri.host.toLowerCase();
+  return (scheme == 'weixin' &&
+          host == 'dl' &&
+          uri.pathSegments.firstOrNull == 'business') ||
+      host == 'wxaurl.cn' ||
+      host.endsWith('.wxaurl.cn');
 }
 
 Uri buildAlipayRoute(String rawValue) {
