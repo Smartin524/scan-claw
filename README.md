@@ -6,7 +6,7 @@
 
 - CameraX + ML Kit 实时识别二维码
 - Android 远距离二维码自动缩放
-- 支持时可手动切换系统暴露的长焦镜头
+- 按 35mm 等效焦距独立选择系统暴露的 x3 / x6 长焦镜头
 - 点按预览画面对焦、手电筒补光
 - URL 安全处理：只直接打开 HTTP/HTTPS，其他内容转为 Google 搜索
 - 扫码结果无法打开时自动复制
@@ -34,4 +34,10 @@ APK 输出位于 `build/app/outputs/flutter-apk/app-debug.apk`。
 
 ## Find X8 Ultra 镜头说明
 
-“长焦”按钮只在 ColorOS 通过 Android Camera2/CameraX 向第三方应用暴露长焦镜头时启用。“自动”模式会根据 ML Kit 的识别结果请求变焦；最终是切换到 3×/6× 光学镜头，还是使用数码变焦，由 OPPO 的相机 HAL 决定。
+真机已验证：
+
+- `自动`：Camera ID 0，主摄/逻辑多摄。
+- `x3`：Camera ID 4，约 73mm 等效焦距。
+- `x6`：Camera ID 5，约 136mm 等效焦距。
+
+项目内置了一份小型 `mobile_scanner` 本地扩展，通过 Camera2 的物理焦距和传感器尺寸计算 35mm 等效焦距：55–100mm 归入 x3，100mm 以上归入 x6。在其他 Android 设备上，只有系统暴露对应镜头时按钮才可用。

@@ -71,7 +71,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
 
     _handlingResult = false;
     try {
-      await _controller.start();
+      await _startSelectedCamera();
     } on MobileScannerException {
       // The preview's errorBuilder reports camera failures to the user.
     }
@@ -98,8 +98,15 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('无法打开浏览器，已复制扫码内容')));
-      await _controller.start();
+      await _startSelectedCamera();
     }
+  }
+
+  Future<void> _startSelectedCamera() {
+    return _controller.start(
+      cameraDirection: CameraFacing.back,
+      cameraLensType: _selectedLens,
+    );
   }
 
   Future<void> _toggleTorch() async {
@@ -160,25 +167,8 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
               child: Column(
                 children: <Widget>[
-                  _buildHeader(),
+                  _buildCopyAction(),
                   const Spacer(),
-                  const Text(
-                    '对准二维码',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '识别后自动用 Chrome 打开',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.68),
-                      fontSize: 13,
-                    ),
-                  ),
-                  const SizedBox(height: 22),
                   _buildControls(),
                 ],
               ),
@@ -189,27 +179,15 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildHeader() {
-    return Row(
-      children: <Widget>[
-        Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: const Color(0xFFFF6B4A),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          alignment: Alignment.center,
-          child: const Icon(Icons.qr_code_scanner_rounded, size: 22),
-        ),
-        const SizedBox(width: 11),
-        const Text(
-          '扫码虾',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-        ),
-        const Spacer(),
-        if (_lastValue != null)
-          IconButton.filledTonal(
+  Widget _buildCopyAction() {
+    return Align(
+      alignment: Alignment.centerRight,
+      child: AnimatedOpacity(
+        opacity: _lastValue == null ? 0 : 1,
+        duration: const Duration(milliseconds: 180),
+        child: IgnorePointer(
+          ignoring: _lastValue == null,
+          child: IconButton.filledTonal(
             tooltip: '复制上次结果',
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: _lastValue!));
@@ -217,32 +195,19 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
             },
             icon: const Icon(Icons.content_copy_rounded, size: 20),
           ),
-      ],
+        ),
+      ),
     );
   }
 
   Widget _buildControls() {
-    final hasTelephoto = _supportedLenses.contains(CameraLensType.zoom);
-
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: <Widget>[
-        _RoundControl(
-          icon:
-              _torchEnabled
-                  ? Icons.flashlight_on_rounded
-                  : Icons.flashlight_off_rounded,
-          label: '补光',
-          selected: _torchEnabled,
-          onPressed: _toggleTorch,
-        ),
-        const SizedBox(width: 18),
-        _LensSelector(
-          selectedLens: _selectedLens,
-          telephotoAvailable: hasTelephoto,
-          onSelected: _selectLens,
-        ),
-      ],
+    return _ScannerControls(
+      torchEnabled: _torchEnabled,
+      selectedLens: _selectedLens,
+      x3Available: _supportedLenses.contains(CameraLensType.x3),
+      x6Available: _supportedLenses.contains(CameraLensType.x6),
+      onToggleTorch: _toggleTorch,
+      onSelectedLens: _selectLens,
     );
   }
 
@@ -275,38 +240,70 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   }
 }
 
-class _LensSelector extends StatelessWidget {
-  const _LensSelector({
+class _ScannerControls extends StatelessWidget {
+  const _ScannerControls({
+    required this.torchEnabled,
     required this.selectedLens,
-    required this.telephotoAvailable,
-    required this.onSelected,
+    required this.x3Available,
+    required this.x6Available,
+    required this.onToggleTorch,
+    required this.onSelectedLens,
   });
 
+  final bool torchEnabled;
   final CameraLensType selectedLens;
-  final bool telephotoAvailable;
-  final ValueChanged<CameraLensType> onSelected;
+  final bool x3Available;
+  final bool x6Available;
+  final VoidCallback onToggleTorch;
+  final ValueChanged<CameraLensType> onSelectedLens;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(4),
+      padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+        color: const Color(0xFF151310).withValues(alpha: 0.82),
+        borderRadius: BorderRadius.circular(31),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x52000000),
+            blurRadius: 24,
+            offset: Offset(0, 10),
+          ),
+        ],
       ),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          _LensButton(
+          _ControlButton(
+            tooltip: '补光',
+            icon:
+                torchEnabled
+                    ? Icons.flashlight_on_rounded
+                    : Icons.flashlight_off_rounded,
+            selected: torchEnabled,
+            onPressed: onToggleTorch,
+          ),
+          const SizedBox(width: 4),
+          _ControlButton(
             label: '自动',
             selected: selectedLens == CameraLensType.any,
-            onPressed: () => onSelected(CameraLensType.any),
+            onPressed: () => onSelectedLens(CameraLensType.any),
           ),
-          _LensButton(
-            label: '长焦',
-            selected: selectedLens == CameraLensType.zoom,
-            enabled: telephotoAvailable,
-            onPressed: () => onSelected(CameraLensType.zoom),
+          const SizedBox(width: 4),
+          _ControlButton(
+            label: 'x3',
+            selected: selectedLens == CameraLensType.x3,
+            enabled: x3Available,
+            onPressed: () => onSelectedLens(CameraLensType.x3),
+          ),
+          const SizedBox(width: 4),
+          _ControlButton(
+            label: 'x6',
+            selected: selectedLens == CameraLensType.x6,
+            enabled: x6Available,
+            onPressed: () => onSelectedLens(CameraLensType.x6),
           ),
         ],
       ),
@@ -314,15 +311,19 @@ class _LensSelector extends StatelessWidget {
   }
 }
 
-class _LensButton extends StatelessWidget {
-  const _LensButton({
-    required this.label,
+class _ControlButton extends StatelessWidget {
+  const _ControlButton({
     required this.selected,
     required this.onPressed,
+    this.label,
+    this.icon,
+    this.tooltip,
     this.enabled = true,
-  });
+  }) : assert(label != null || icon != null);
 
-  final String label;
+  final String? label;
+  final IconData? icon;
+  final String? tooltip;
   final bool selected;
   final bool enabled;
   final VoidCallback onPressed;
@@ -332,64 +333,34 @@ class _LensButton extends StatelessWidget {
     return AnimatedOpacity(
       opacity: enabled ? 1 : 0.38,
       duration: const Duration(milliseconds: 160),
-      child: Material(
-        color: selected ? const Color(0xFFFF6B4A) : Colors.transparent,
-        borderRadius: BorderRadius.circular(22),
-        child: InkWell(
-          onTap: enabled ? onPressed : null,
-          borderRadius: BorderRadius.circular(22),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
-            child: Text(
-              label,
-              style: const TextStyle(fontWeight: FontWeight.w700),
+      child: Tooltip(
+        message: tooltip ?? label ?? '',
+        child: SizedBox.square(
+          dimension: 52,
+          child: Material(
+            color: selected ? const Color(0xFFFF6B4A) : Colors.transparent,
+            borderRadius: BorderRadius.circular(26),
+            child: InkWell(
+              onTap: enabled ? onPressed : null,
+              borderRadius: BorderRadius.circular(26),
+              child: Center(
+                child:
+                    icon != null
+                        ? Icon(icon, size: 22, color: Colors.white)
+                        : Text(
+                          label!,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+              ),
             ),
           ),
         ),
       ),
-    );
-  }
-}
-
-class _RoundControl extends StatelessWidget {
-  const _RoundControl({
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onPressed,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        IconButton.filled(
-          onPressed: onPressed,
-          style: IconButton.styleFrom(
-            minimumSize: const Size(52, 52),
-            backgroundColor:
-                selected
-                    ? const Color(0xFFFF6B4A)
-                    : Colors.black.withValues(alpha: 0.55),
-            side: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
-          ),
-          icon: Icon(icon),
-        ),
-        const SizedBox(height: 5),
-        Text(
-          label,
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.72),
-            fontSize: 12,
-          ),
-        ),
-      ],
     );
   }
 }
