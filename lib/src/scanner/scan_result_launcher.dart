@@ -85,7 +85,7 @@ Uri buildWeChatRoute(Uri uri) {
       host == 'weixin.qq.com' &&
       pathSegments.length == 2 &&
       pathSegments.first == 'r') {
-    return Uri(scheme: 'weixin', host: 'qr', path: '/${pathSegments.last}');
+    return Uri.parse('weixin://dl/scan');
   }
   return uri;
 }

@@ -83,12 +83,12 @@ void main() {
   });
 
   group('buildWeChatRoute', () {
-    test('converts official account QR links to the WeChat QR scheme', () {
+    test('opens the WeChat scanner for official account QR links', () {
       final route = buildWeChatRoute(
         Uri.parse('https://weixin.qq.com/r/bjh8ZLjE7_WQrfwH9218'),
       );
 
-      expect(route.toString(), 'weixin://qr/bjh8ZLjE7_WQrfwH9218');
+      expect(route.toString(), 'weixin://dl/scan');
     });
 
     test('keeps existing WeChat schemes unchanged', () {
