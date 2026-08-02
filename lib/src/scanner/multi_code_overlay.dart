@@ -47,7 +47,6 @@ class MultiCodeOverlay extends StatelessWidget {
           fit: StackFit.expand,
           children: <Widget>[
             ColoredBox(color: Colors.black.withValues(alpha: 0.28)),
-            CustomPaint(painter: _CodeOutlinePainter(mappedTargets)),
             for (final mapped in mappedTargets)
               _CodeSelectionTarget(
                 mapped: mapped,
@@ -138,94 +137,57 @@ class _CodeSelectionTarget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const markerWidth = 108.0;
-    const markerHeight = 44.0;
-    final bounds = mapped.bounds;
-    final stagger = mapped.index.isOdd ? 50.0 : 0.0;
-    final preferredTop = bounds.top - markerHeight - 10 - stagger;
-    final top =
-        preferredTop >= 82
-            ? preferredTop
-            : (bounds.bottom + 10).clamp(82.0, viewportSize.height - 160);
-    final left = (bounds.center.dx - markerWidth / 2).clamp(
-      12.0,
-      viewportSize.width - markerWidth - 12,
+    const touchSize = 64.0;
+    final center = Offset(
+      mapped.bounds.center.dx.clamp(
+        touchSize / 2 + 12,
+        viewportSize.width - touchSize / 2 - 12,
+      ),
+      mapped.bounds.center.dy.clamp(
+        touchSize / 2 + 82,
+        viewportSize.height - touchSize / 2 - 150,
+      ),
     );
 
-    return Stack(
-      children: <Widget>[
-        Positioned.fromRect(
-          rect: bounds.inflate(14),
-          child: Semantics(
-            button: true,
-            label:
-                '用${mapped.detected.target.destinationLabel}'
-                '打开二维码 ${mapped.index + 1}',
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: onPressed,
-            ),
-          ),
-        ),
-        Positioned(
-          left: left,
-          top: top,
-          width: markerWidth,
-          height: markerHeight,
-          child: _TargetLabel(
-            target: mapped.detected.target,
-            onPressed: onPressed,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _TargetLabel extends StatelessWidget {
-  const _TargetLabel({required this.target, required this.onPressed});
-
-  final ScanTarget target;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = _destinationColor(target.destination);
-
-    return Material(
-      color: const Color(0xF21A1815),
-      borderRadius: BorderRadius.circular(22),
-      elevation: 8,
-      shadowColor: Colors.black54,
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: BorderRadius.circular(22),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 5, 10, 5),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: color.withValues(alpha: 0.72)),
-          ),
-          child: Row(
-            children: <Widget>[
-              Expanded(
-                child: Text(
-                  target.destinationLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
+    return Positioned(
+      left: center.dx - touchSize / 2,
+      top: center.dy - touchSize / 2,
+      width: touchSize,
+      height: touchSize,
+      child: Semantics(
+        key: ValueKey<String>('code-marker-${mapped.index}'),
+        button: true,
+        label:
+            '用${mapped.detected.target.destinationLabel}'
+            '打开二维码 ${mapped.index + 1}',
+        child: Material(
+          color: Colors.transparent,
+          child: InkResponse(
+            onTap: onPressed,
+            radius: touchSize / 2,
+            child: Center(
+              child: Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFF4D3D),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 2),
+                  boxShadow: const <BoxShadow>[
+                    BoxShadow(
+                      color: Color(0x80000000),
+                      blurRadius: 12,
+                      offset: Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.north_east_rounded,
+                  color: Colors.white,
+                  size: 24,
                 ),
               ),
-              const Icon(
-                Icons.north_east_rounded,
-                color: Colors.white70,
-                size: 16,
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -285,7 +247,7 @@ class _MultiCodeHint extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Text(
-            '已定位 $count 个二维码 · 点标签打开',
+            '已定位 $count 个二维码 · 点红色标记打开',
             style: const TextStyle(
               color: Colors.white,
               fontSize: 13,
@@ -297,41 +259,3 @@ class _MultiCodeHint extends StatelessWidget {
     );
   }
 }
-
-class _CodeOutlinePainter extends CustomPainter {
-  const _CodeOutlinePainter(this.targets);
-
-  final List<_MappedCodeTarget> targets;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    for (final mapped in targets) {
-      final color = _destinationColor(mapped.detected.target.destination);
-      final path = Path()..addPolygon(mapped.corners, true);
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = color.withValues(alpha: 0.16)
-          ..style = PaintingStyle.fill,
-      );
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3
-          ..strokeJoin = StrokeJoin.round,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_CodeOutlinePainter oldDelegate) =>
-      oldDelegate.targets != targets;
-}
-
-Color _destinationColor(ScanDestination destination) => switch (destination) {
-  ScanDestination.wechat => const Color(0xFF24C267),
-  ScanDestination.alipay => const Color(0xFF2C86FF),
-  ScanDestination.chrome => const Color(0xFFFF6B4A),
-};

@@ -24,7 +24,7 @@ void main() {
     ]);
   });
 
-  testWidgets('places branded choices over each detected code', (tester) async {
+  testWidgets('places red markers over each detected code', (tester) async {
     ScanTarget? selected;
     var cancelled = false;
     final targets = <DetectedCodeTarget>[
@@ -63,19 +63,19 @@ void main() {
       ),
     );
 
-    expect(find.text('微信'), findsOneWidget);
-    expect(find.text('支付宝'), findsOneWidget);
-    expect(find.text('已定位 2 个二维码 · 点标签打开'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('code-marker-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('code-marker-1')), findsOneWidget);
+    expect(find.text('已定位 2 个二维码 · 点红色标记打开'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     final rescanCenter = tester.getCenter(
       find.byKey(const ValueKey<String>('rescan-button')),
     );
-    final hintCenter = tester.getCenter(find.text('已定位 2 个二维码 · 点标签打开'));
+    final hintCenter = tester.getCenter(find.text('已定位 2 个二维码 · 点红色标记打开'));
     expect(rescanCenter.dx, moreOrLessEquals(200, epsilon: 1));
     expect(rescanCenter.dy, greaterThan(hintCenter.dy));
 
-    await tester.tap(find.text('支付宝'));
+    await tester.tap(find.byKey(const ValueKey<String>('code-marker-1')));
     expect(selected?.destination, ScanDestination.alipay);
 
     await tester.tap(find.text('重新扫描'));
