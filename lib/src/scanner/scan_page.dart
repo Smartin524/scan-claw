@@ -311,53 +311,61 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Stack(
-        fit: StackFit.expand,
-        children: <Widget>[
-          LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints constraints) {
-              return MobileScanner(
-                controller: _controller,
-                onDetect: _handleDetection,
-                scanWindow: _scannerFrameFor(constraints.biggest),
-                tapToFocus: true,
-                errorBuilder: _buildCameraError,
-              );
-            },
-          ),
-          if (_historyOpen) const ColoredBox(color: Colors.black),
-          if (_frozenImage case final frozenImage?)
-            Positioned.fill(
-              child: Image.memory(
-                frozenImage,
-                fit: BoxFit.cover,
-                gaplessPlayback: true,
-              ),
+    return PopScope<void>(
+      canPop: _pendingTargets == null,
+      onPopInvokedWithResult: (bool didPop, void result) {
+        if (!didPop && _pendingTargets != null) {
+          unawaited(_dismissPendingTargets());
+        }
+      },
+      child: Scaffold(
+        body: Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                return MobileScanner(
+                  controller: _controller,
+                  onDetect: _handleDetection,
+                  scanWindow: _scannerFrameFor(constraints.biggest),
+                  tapToFocus: true,
+                  errorBuilder: _buildCameraError,
+                );
+              },
             ),
-          if (_pendingTargets case final pendingTargets?)
-            MultiCodeOverlay(
-              targets: pendingTargets,
-              captureSize: _frozenCaptureSize,
-              onSelected: _openPendingTarget,
-              onCancel: _dismissPendingTargets,
-            )
-          else ...<Widget>[
-            const _ScannerShade(),
-            SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-                child: Column(
-                  children: <Widget>[
-                    _buildHistoryAction(),
-                    const Spacer(),
-                    _buildControls(),
-                  ],
+            if (_historyOpen) const ColoredBox(color: Colors.black),
+            if (_frozenImage case final frozenImage?)
+              Positioned.fill(
+                child: Image.memory(
+                  frozenImage,
+                  fit: BoxFit.cover,
+                  gaplessPlayback: true,
                 ),
               ),
-            ),
+            if (_pendingTargets case final pendingTargets?)
+              MultiCodeOverlay(
+                targets: pendingTargets,
+                captureSize: _frozenCaptureSize,
+                onSelected: _openPendingTarget,
+                onCancel: _dismissPendingTargets,
+              )
+            else ...<Widget>[
+              const _ScannerShade(),
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+                  child: Column(
+                    children: <Widget>[
+                      _buildHistoryAction(),
+                      const Spacer(),
+                      _buildControls(),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
