@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import 'multi_code_overlay.dart';
 import 'scan_result_launcher.dart';
 import 'scan_target.dart';
 
@@ -31,9 +32,10 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   bool _torchEnabled = false;
   CameraLensType _selectedLens = CameraLensType.any;
   Set<CameraLensType> _supportedLenses = const <CameraLensType>{};
-  List<ScanTarget>? _pendingTargets;
+  List<DetectedCodeTarget>? _pendingTargets;
   Uint8List? _frozenImage;
   String? _lastValue;
+  Size _frozenCaptureSize = Size.zero;
 
   @override
   void initState() {
@@ -93,6 +95,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     setState(() {
       _pendingTargets = null;
       _frozenImage = null;
+      _frozenCaptureSize = Size.zero;
     });
     await _resumeCamera();
   }
@@ -110,30 +113,34 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   Future<void> _handleDetection(BarcodeCapture capture) async {
     if (_handlingResult || capture.barcodes.isEmpty) return;
 
-    final values = <String>[];
+    final detectedTargets = <DetectedCodeTarget>[];
+    final seenValues = <String>{};
     for (final barcode in capture.barcodes) {
       final value = barcode.rawValue?.trim();
-      if (value != null && value.isNotEmpty && !values.contains(value)) {
-        values.add(value);
+      if (value != null && value.isNotEmpty && seenValues.add(value)) {
+        detectedTargets.add(
+          DetectedCodeTarget(
+            target: resolveScanTarget(value),
+            corners: barcode.corners,
+          ),
+        );
       }
     }
-    if (values.isEmpty) return;
+    if (detectedTargets.isEmpty) return;
 
-    if (values.length > 1) {
+    if (detectedTargets.length > 1) {
       _handlingResult = true;
       HapticFeedback.mediumImpact();
       setState(() {
-        _pendingTargets = values
-            .take(2)
-            .map(resolveScanTarget)
-            .toList(growable: false);
+        _pendingTargets = detectedTargets.take(4).toList(growable: false);
         _frozenImage = capture.image;
+        _frozenCaptureSize = capture.size;
       });
       await _controller.stop();
       return;
     }
 
-    await _openValue(values.single);
+    await _openValue(detectedTargets.single.target.rawValue);
   }
 
   Future<void> _openValue(String value) async {
@@ -156,6 +163,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
       setState(() {
         _pendingTargets = null;
         _frozenImage = null;
+        _frozenCaptureSize = Size.zero;
       });
       ScaffoldMessenger.of(
         context,
@@ -179,6 +187,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     setState(() {
       _pendingTargets = null;
       _frozenImage = null;
+      _frozenCaptureSize = Size.zero;
     });
     try {
       await _startSelectedCamera();
@@ -259,26 +268,28 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
                 gaplessPlayback: true,
               ),
             ),
-          const _ScannerShade(),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-              child: Column(
-                children: <Widget>[
-                  _buildCopyAction(),
-                  const Spacer(),
-                  if (_pendingTargets case final pendingTargets?)
-                    ScanChoicePanel(
-                      targets: pendingTargets,
-                      onSelected: _openPendingTarget,
-                      onCancel: _dismissPendingTargets,
-                    )
-                  else
+          if (_pendingTargets case final pendingTargets?)
+            MultiCodeOverlay(
+              targets: pendingTargets,
+              captureSize: _frozenCaptureSize,
+              onSelected: _openPendingTarget,
+              onCancel: _dismissPendingTargets,
+            )
+          else ...<Widget>[
+            const _ScannerShade(),
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+                child: Column(
+                  children: <Widget>[
+                    _buildCopyAction(),
+                    const Spacer(),
                     _buildControls(),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -336,147 +347,6 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
                 '请在 ColorOS 设置中允许“扫码虾”使用相机',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.white.withValues(alpha: 0.65)),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class ScanChoicePanel extends StatelessWidget {
-  const ScanChoicePanel({
-    required this.targets,
-    required this.onSelected,
-    required this.onCancel,
-    super.key,
-  });
-
-  final List<ScanTarget> targets;
-  final ValueChanged<ScanTarget> onSelected;
-  final VoidCallback onCancel;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(12, 14, 12, 10),
-      decoration: BoxDecoration(
-        color: const Color(0xFF151310).withValues(alpha: 0.94),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-        boxShadow: const <BoxShadow>[
-          BoxShadow(
-            color: Color(0x66000000),
-            blurRadius: 28,
-            offset: Offset(0, 12),
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          const Text(
-            '检测到两个二维码',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 10),
-          for (var index = 0; index < targets.length; index++) ...<Widget>[
-            ScanChoiceButton(
-              target: targets[index],
-              onPressed: () => onSelected(targets[index]),
-            ),
-            if (index != targets.length - 1) const SizedBox(height: 8),
-          ],
-          const SizedBox(height: 4),
-          TextButton(onPressed: onCancel, child: const Text('继续扫码')),
-        ],
-      ),
-    );
-  }
-}
-
-class ScanChoiceButton extends StatelessWidget {
-  const ScanChoiceButton({
-    required this.target,
-    required this.onPressed,
-    super.key,
-  });
-
-  final ScanTarget target;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final (icon, color) = switch (target.destination) {
-      ScanDestination.wechat => (
-        Icons.chat_bubble_rounded,
-        const Color(0xFF20C05C),
-      ),
-      ScanDestination.alipay => (
-        Icons.account_balance_wallet_rounded,
-        const Color(0xFF1677FF),
-      ),
-      ScanDestination.chrome => (
-        Icons.language_rounded,
-        const Color(0xFFFF6B4A),
-      ),
-    };
-
-    return Material(
-      color: Colors.white.withValues(alpha: 0.08),
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: <Widget>[
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, color: color, size: 21),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      '用${target.destinationLabel}打开',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      target.rawValue,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.56),
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                Icons.arrow_forward_ios_rounded,
-                color: Colors.white.withValues(alpha: 0.45),
-                size: 15,
               ),
             ],
           ),
