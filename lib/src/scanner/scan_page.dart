@@ -18,6 +18,8 @@ class ScanPage extends StatefulWidget {
 }
 
 class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
+  static const Duration _scanDecisionDelay = Duration(milliseconds: 500);
+
   final MobileScannerController _controller = MobileScannerController(
     cameraResolution: const Size(1920, 1080),
     detectionSpeed: DetectionSpeed.noDuplicates,
@@ -28,7 +30,10 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   );
   final ScanResultLauncher _launcher = const ScanResultLauncher();
   late final Future<ScanHistoryRepository> _historyRepository;
+  final Map<String, DetectedCodeTarget> _bufferedTargets =
+      <String, DetectedCodeTarget>{};
 
+  Timer? _scanDecisionTimer;
   bool _handlingResult = false;
   bool _cameraSuspended = false;
   bool _historyOpen = false;
@@ -40,6 +45,9 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   List<ScanHistoryEntry> _scanHistory = const <ScanHistoryEntry>[];
   Uint8List? _frozenImage;
   Size _frozenCaptureSize = Size.zero;
+  Uint8List? _bufferedImage;
+  Size _bufferedCaptureSize = Size.zero;
+  int _bestBufferedFrameTargetCount = 0;
 
   @override
   void initState() {
@@ -87,6 +95,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
       case AppLifecycleState.inactive:
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
+        _clearDetectionBuffer();
         if (!_cameraSuspended) {
           _cameraSuspended = true;
           unawaited(_controller.stop());
@@ -132,37 +141,71 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _handleDetection(BarcodeCapture capture) async {
+  void _handleDetection(BarcodeCapture capture) {
     if (_handlingResult || capture.barcodes.isEmpty) return;
 
-    final detectedTargets = <DetectedCodeTarget>[];
+    var foundNewValue = false;
+    var frameTargetCount = 0;
     final seenValues = <String>{};
     for (final barcode in capture.barcodes) {
       final value = barcode.rawValue?.trim();
       if (value != null && value.isNotEmpty && seenValues.add(value)) {
-        detectedTargets.add(
-          DetectedCodeTarget(
-            target: resolveScanTarget(value),
-            corners: barcode.corners,
-          ),
+        frameTargetCount++;
+        foundNewValue |= !_bufferedTargets.containsKey(value);
+        _bufferedTargets[value] = DetectedCodeTarget(
+          target: resolveScanTarget(value),
+          corners: barcode.corners,
         );
       }
     }
-    if (detectedTargets.isEmpty) return;
+    if (frameTargetCount == 0) return;
 
-    if (detectedTargets.length > 1) {
-      _handlingResult = true;
-      HapticFeedback.mediumImpact();
-      setState(() {
-        _pendingTargets = detectedTargets.take(4).toList(growable: false);
-        _frozenImage = capture.image;
-        _frozenCaptureSize = capture.size;
-      });
-      await _controller.stop();
+    if (frameTargetCount >= _bestBufferedFrameTargetCount) {
+      _bestBufferedFrameTargetCount = frameTargetCount;
+      _bufferedImage = capture.image;
+      _bufferedCaptureSize = capture.size;
+    }
+
+    if (foundNewValue) {
+      _scanDecisionTimer?.cancel();
+      _scanDecisionTimer = Timer(
+        _scanDecisionDelay,
+        () => unawaited(_finalizeBufferedDetection()),
+      );
+    }
+  }
+
+  Future<void> _finalizeBufferedDetection() async {
+    _scanDecisionTimer = null;
+    if (!mounted || _handlingResult || _bufferedTargets.isEmpty) return;
+
+    final targets = _bufferedTargets.values.take(4).toList(growable: false);
+    final frozenImage = _bufferedImage;
+    final captureSize = _bufferedCaptureSize;
+    _clearDetectionBuffer();
+
+    if (targets.length == 1) {
+      await _openValue(targets.single.target.rawValue);
       return;
     }
 
-    await _openValue(detectedTargets.single.target.rawValue);
+    _handlingResult = true;
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _pendingTargets = targets;
+      _frozenImage = frozenImage;
+      _frozenCaptureSize = captureSize;
+    });
+    await _controller.stop();
+  }
+
+  void _clearDetectionBuffer() {
+    _scanDecisionTimer?.cancel();
+    _scanDecisionTimer = null;
+    _bufferedTargets.clear();
+    _bufferedImage = null;
+    _bufferedCaptureSize = Size.zero;
+    _bestBufferedFrameTargetCount = 0;
   }
 
   Future<void> _openValue(String value) async {
@@ -238,6 +281,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
 
   Future<void> _selectLens(CameraLensType lens) async {
     if (_handlingResult || lens == _selectedLens) return;
+    _clearDetectionBuffer();
 
     try {
       await _controller.switchCamera(
@@ -260,6 +304,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _clearDetectionBuffer();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_controller.dispose());
     super.dispose();
@@ -330,6 +375,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   }
 
   Future<void> _openScanHistory() async {
+    _clearDetectionBuffer();
     setState(() => _historyOpen = true);
     try {
       await _controller.stop();
