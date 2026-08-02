@@ -12,6 +12,95 @@ class DetectedCodeTarget {
   final List<Offset> corners;
 }
 
+class ScanConfirmationDot extends StatelessWidget {
+  const ScanConfirmationDot({
+    required this.target,
+    required this.captureSize,
+    super.key,
+  });
+
+  static const Duration animationDuration = Duration(milliseconds: 280);
+
+  final DetectedCodeTarget target;
+  final Size captureSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        const dotSize = 16.0;
+        final viewportSize = constraints.biggest;
+        final corners = mapBarcodeCornersToViewport(
+          corners: target.corners,
+          captureSize: captureSize,
+          viewportSize: viewportSize,
+        );
+        if (corners.isEmpty) return const SizedBox.shrink();
+
+        final bounds = Rect.fromPoints(
+          Offset(
+            corners.map((corner) => corner.dx).reduce(math.min),
+            corners.map((corner) => corner.dy).reduce(math.min),
+          ),
+          Offset(
+            corners.map((corner) => corner.dx).reduce(math.max),
+            corners.map((corner) => corner.dy).reduce(math.max),
+          ),
+        );
+        final center = Offset(
+          bounds.center.dx.clamp(dotSize / 2, viewportSize.width - dotSize / 2),
+          bounds.center.dy.clamp(
+            dotSize / 2,
+            viewportSize.height - dotSize / 2,
+          ),
+        );
+
+        return Stack(
+          children: <Widget>[
+            Positioned(
+              left: center.dx - dotSize / 2,
+              top: center.dy - dotSize / 2,
+              width: dotSize,
+              height: dotSize,
+              child: TweenAnimationBuilder<double>(
+                duration: animationDuration,
+                tween: Tween<double>(begin: 0, end: 1),
+                builder: (
+                  BuildContext context,
+                  double progress,
+                  Widget? child,
+                ) {
+                  final opacity = math.sin(math.pi * progress).clamp(0.0, 1.0);
+                  final scaleProgress = Curves.easeOutCubic.transform(
+                    (progress * 1.8).clamp(0.0, 1.0),
+                  );
+                  return Opacity(
+                    opacity: opacity,
+                    child: Transform.scale(
+                      scale: 0.55 + scaleProgress * 0.65,
+                      child: child,
+                    ),
+                  );
+                },
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: AppColors.brand,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                    boxShadow: const <BoxShadow>[
+                      BoxShadow(color: Color(0xB3287CFF), blurRadius: 12),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 class MultiCodeOverlay extends StatelessWidget {
   const MultiCodeOverlay({
     required this.targets,

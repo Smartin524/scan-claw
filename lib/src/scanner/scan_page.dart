@@ -47,6 +47,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   CameraLensType _selectedLens = CameraLensType.any;
   Set<CameraLensType> _supportedLenses = const <CameraLensType>{};
   List<DetectedCodeTarget>? _pendingTargets;
+  DetectedCodeTarget? _confirmationTarget;
   List<ScanHistoryEntry> _scanHistory = const <ScanHistoryEntry>[];
   Uint8List? _frozenImage;
   Size _frozenCaptureSize = Size.zero;
@@ -141,6 +142,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     _handlingResult = false;
     setState(() {
       _pendingTargets = null;
+      _confirmationTarget = null;
       _frozenImage = null;
       _frozenCaptureSize = Size.zero;
     });
@@ -201,6 +203,18 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     _clearDetectionBuffer();
 
     if (targets.length == 1) {
+      _handlingResult = true;
+      setState(() {
+        _confirmationTarget = targets.single;
+        _frozenImage = frozenImage;
+        _frozenCaptureSize = captureSize;
+      });
+      await _controller.stop();
+      await Future<void>.delayed(ScanConfirmationDot.animationDuration);
+      if (!mounted) return;
+
+      _handlingResult = false;
+      setState(() => _confirmationTarget = null);
       await _openValue(targets.single.target.rawValue);
       return;
     }
@@ -243,6 +257,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() {
         _pendingTargets = null;
+        _confirmationTarget = null;
         _frozenImage = null;
         _frozenCaptureSize = Size.zero;
       });
@@ -480,6 +495,11 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
               )
             else ...<Widget>[
               const _ScannerShade(),
+              if (_confirmationTarget case final confirmationTarget?)
+                ScanConfirmationDot(
+                  target: confirmationTarget,
+                  captureSize: _frozenCaptureSize,
+                ),
               SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
