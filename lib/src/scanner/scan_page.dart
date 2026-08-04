@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../platform/app_task_controller.dart';
 import '../theme/app_colors.dart';
 import 'multi_code_overlay.dart';
 import 'scan_history.dart';
@@ -265,7 +266,10 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
         context,
       ).showSnackBar(const SnackBar(content: Text('无法打开目标应用，已复制扫码内容')));
       await _startSelectedCamera();
+      return;
     }
+
+    await AppTaskController.finishAndRemove();
   }
 
   Future<void> _openPendingTarget(ScanTarget target) async {

@@ -35,6 +35,18 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            APP_TASK_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "finishAndRemoveTask") {
+                result.success(null)
+                finishAndRemoveTask()
+            } else {
+                result.notImplemented()
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -101,6 +113,7 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val SHARED_IMAGE_CHANNEL = "com.saomaxia.saomaxia/shared_image"
+        const val APP_TASK_CHANNEL = "com.saomaxia.saomaxia/app_task"
         const val SHARED_IMAGES_DIRECTORY = "shared_images"
     }
 }
