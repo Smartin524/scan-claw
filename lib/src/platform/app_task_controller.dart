@@ -5,10 +5,10 @@ abstract final class AppTaskController {
     'com.saomaxia.saomaxia/app_task',
   );
 
-  /// Finishes the Android activity and removes its task from recent apps.
-  static Future<void> finishAndRemove() async {
+  /// Finishes only the scanner activity, leaving the launched target untouched.
+  static Future<void> finish() async {
     try {
-      await _channel.invokeMethod<void>('finishAndRemoveTask');
+      await _channel.invokeMethod<void>('finishActivity');
     } on MissingPluginException {
       await SystemNavigator.pop();
     } on PlatformException {

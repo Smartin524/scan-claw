@@ -40,9 +40,11 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             APP_TASK_CHANNEL,
         ).setMethodCallHandler { call, result ->
-            if (call.method == "finishAndRemoveTask") {
+            if (call.method == "finishActivity") {
                 result.success(null)
-                finishAndRemoveTask()
+                // The launched target can share this task. Removing the whole task would
+                // also close that target, so finish only the scanner activity itself.
+                finish()
             } else {
                 result.notImplemented()
             }

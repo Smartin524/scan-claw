@@ -269,7 +269,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
       return;
     }
 
-    await AppTaskController.finishAndRemove();
+    await AppTaskController.finish();
   }
 
   Future<void> _openPendingTarget(ScanTarget target) async {
