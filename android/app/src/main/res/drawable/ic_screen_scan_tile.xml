@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Quick Settings icons are monochrome masks: a phone outline framing scan corners,
+  matching the stroke weight of ic_qr_scan_tile.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7,1H17C18.1,1 19,1.9 19,3V21C19,22.1 18.1,23 17,23H7C5.9,23 5,22.1 5,21V3C5,1.9 5.9,1 7,1ZM7,3V21H17V3H7Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M8.5,8V6.5C8.5,6.22 8.72,6 9,6H10.5V7.4H9.9V8H8.5ZM13.5,6H15C15.28,6 15.5,6.22 15.5,6.5V8H14.1V7.4H13.5V6ZM8.5,13V14.5C8.5,14.78 8.72,15 9,15H10.5V13.6H9.9V13H8.5ZM15.5,13V14.5C15.5,14.78 15.28,15 15,15H13.5V13.6H14.1V13H15.5Z" />
+</vector>

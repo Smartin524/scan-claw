@@ -2,4 +2,5 @@
 <resources>
     <!-- TileService was added in Android 7.0 (API 24). -->
     <bool name="quick_settings_tile_enabled">false</bool>
+    <bool name="screen_scan_enabled">false</bool>
 </resources>

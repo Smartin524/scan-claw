@@ -2,4 +2,11 @@
 <resources>
     <string name="quick_settings_scan_label">扫码</string>
     <string name="quick_settings_scan_description">打开扫码虾扫描二维码</string>
+    <string name="screen_scan_label">扫屏幕</string>
+    <string name="screen_scan_description">识别当前屏幕上的二维码</string>
+    <string name="screen_scan_needs_setup">需开启无障碍</string>
+    <string name="screen_scan_enable_hint">请在无障碍设置中开启「扫码虾·扫屏幕」</string>
+    <string name="screen_scan_capture_failed">截取屏幕失败，请重试</string>
+    <string name="screen_scan_service_label">扫码虾·扫屏幕</string>
+    <string name="screen_scan_accessibility_description">从下拉快捷开关「扫屏幕」识别当前屏幕上的二维码。屏幕画面只在识别时临时使用，不会保存到相册，也不会读取任何界面内容。</string>
 </resources>

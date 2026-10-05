@@ -111,6 +111,9 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun importSharedImage(intent: Intent?): String? {
+        if (intent?.action == ScreenScanService.ACTION_SCAN_SCREEN) {
+            return importScreenCapture(intent)
+        }
         if (intent?.action != Intent.ACTION_SEND || intent.type?.startsWith("image/") != true) {
             return null
         }
@@ -137,6 +140,22 @@ class MainActivity : FlutterActivity() {
             destination.delete()
             null
         }
+    }
+
+    /// Moves a capture from [ScreenScanService] into the shared image directory, so the
+    /// regular shared-image flow scans it and deletes it afterwards. Only files inside the
+    /// app's own capture directory are accepted.
+    private fun importScreenCapture(intent: Intent): String? {
+        val path = intent.getStringExtra(ScreenScanService.EXTRA_IMAGE_PATH) ?: return null
+        val capture = File(path)
+        val captureDirectory = File(cacheDir, ScreenScanService.CAPTURE_DIRECTORY)
+        if (capture.parentFile?.canonicalFile != captureDirectory.canonicalFile || !capture.isFile) {
+            return null
+        }
+
+        val sharedImagesDirectory = File(cacheDir, SHARED_IMAGES_DIRECTORY).apply { mkdirs() }
+        val destination = File(sharedImagesDirectory, capture.name)
+        return if (capture.renameTo(destination)) destination.absolutePath else null
     }
 
     @Suppress("DEPRECATION")
