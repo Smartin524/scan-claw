@@ -27,6 +27,10 @@ void main() {
   testWidgets('places labels and red dots over each detected code', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
     ScanTarget? selected;
     var cancelled = false;
     final targets = <DetectedCodeTarget>[
