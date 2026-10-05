@@ -2,6 +2,8 @@ package dev.steenbakker.mobile_scanner
 
 import android.app.Activity
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Point
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Handler
@@ -31,11 +33,11 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
-import com.google.mlkit.vision.barcode.BarcodeScanner
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.common.InputImage
+import com.huawei.hms.hmsscankit.ScanUtil
+import com.huawei.hms.ml.scan.HmsScan
+import com.huawei.hms.ml.scan.HmsScanFrame
+import com.huawei.hms.ml.scan.HmsScanFrameOptions
+import com.huawei.hms.ml.scan.HmsScanResult
 import dev.steenbakker.mobile_scanner.objects.DetectionSpeed
 import dev.steenbakker.mobile_scanner.objects.MobileScannerErrorCodes
 import dev.steenbakker.mobile_scanner.objects.MobileScannerStartParameters
@@ -47,7 +49,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
-import java.io.IOException
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
@@ -57,11 +58,12 @@ class MobileScanner(
     private val mobileScannerCallback: MobileScannerCallback,
     private val mobileScannerErrorCallback: MobileScannerErrorCallback,
     private val deviceOrientationListener: DeviceOrientationListener,
-    private val barcodeScannerFactory: (options: BarcodeScannerOptions?) -> BarcodeScanner = ::defaultBarcodeScannerFactory,
 ) {
 
     init {
         configureCameraProcessProvider()
+        // Decoding is fully local; opt out of Scan Kit's operation data reporting.
+        ScanUtil.setOperationTrackingEnabled(false)
     }
 
     /// Internal variables
@@ -70,7 +72,9 @@ class MobileScanner(
     private var cameraSelector: CameraSelector? = null
     private var preview: Preview? = null
     private var surfaceProducer: TextureRegistry.SurfaceProducer? = null
-    private var scanner: BarcodeScanner? = null
+    /// Huawei Scan Kit scan types; null while the scanner is stopped.
+    private var scanTypes: IntArray? = null
+    private var frameCounter = 0
     private var lastScanned: List<String?>? = null
     private var scannerTimeout = false
     private var imageAnalysis: ImageAnalysis? = null
@@ -101,21 +105,17 @@ class MobileScanner(
             }
         }
 
-        /**
-         * Create a barcode scanner from the given options.
-         */
-        fun defaultBarcodeScannerFactory(options: BarcodeScannerOptions?) : BarcodeScanner {
-            return if (options == null) BarcodeScanning.getClient() else BarcodeScanning.getClient(options)
-        }
+        // Upper bound for Scan Kit's automatic zoom suggestions.
+        private const val MAX_AUTO_ZOOM_RATIO = 4f
+
+        // Longest side of gallery images handed to Scan Kit, to bound memory use.
+        private const val MAX_IMAGE_DIMENSION = 2048
     }
 
     /**
      * callback for the camera. Every frame is passed through this function.
      */
-    @ExperimentalGetImage
     val captureOutput = ImageAnalysis.Analyzer { imageProxy ->
-        val mediaImage = imageProxy.image ?: return@Analyzer
-
         if (detectionSpeed == DetectionSpeed.NORMAL && scannerTimeout) {
             imageProxy.close()
             return@Analyzer
@@ -123,118 +123,13 @@ class MobileScanner(
             scannerTimeout = true
         }
 
-        // Create InputImage directly from ImageProxy for better performance
-        // Only convert to Bitmap if we need to invert colors
-        var invertedBitmap: Bitmap? = null
-        val inputImage = if (invertImage) {
-            val bitmap = imageProxy.toBitmap()
-            invertedBitmap = invertBitmapColors(bitmap)
-            bitmap.recycle()
-            InputImage.fromBitmap(invertedBitmap, imageProxy.imageInfo.rotationDegrees)
-        } else {
-            InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
-        }
-
-        scanner?.let {
-            it.process(inputImage).addOnSuccessListener { barcodes ->
-                // Filter by the scan window before de-duplicating. Otherwise a code first seen
-                // outside the window is remembered as "already scanned" and gets dropped once
-                // the user moves it into the window.
-                val window = scanWindow
-                val windowBarcodes = if (window == null) {
-                    barcodes
-                } else {
-                    barcodes.filter { barcode -> isBarcodeInScanWindow(window, barcode, imageProxy) }
-                }
-
-                if (detectionSpeed == DetectionSpeed.NO_DUPLICATES) {
-                    val newScannedBarcodes = windowBarcodes.mapNotNull {
-                        barcode -> barcode.rawValue
-                    }.sorted()
-
-                    if (newScannedBarcodes == lastScanned) {
-                        // New scanned is duplicate, returning
-                        invertedBitmap?.recycle()
-                        imageProxy.close()
-                        return@addOnSuccessListener
-                    }
-                    if (newScannedBarcodes.isNotEmpty()) {
-                        lastScanned = newScannedBarcodes
-                    }
-                }
-
-                val barcodeMap = windowBarcodes.map { barcode -> barcode.data }
-
-                if (barcodeMap.isEmpty()) {
-                    invertedBitmap?.recycle()
-                    imageProxy.close()
-                    return@addOnSuccessListener
-                }
-
-                val portrait = (camera?.cameraInfo?.sensorRotationDegrees ?: 0) % 180 == 0
-
-                if (!returnImage) {
-                    mobileScannerCallback(
-                        barcodeMap,
-                        null,
-                        if (portrait) inputImage.width else inputImage.height,
-                        if (portrait) inputImage.height else inputImage.width)
-                    // Clean up the inverted bitmap if we created one
-                    invertedBitmap?.recycle()
-                    imageProxy.close()
-                    return@addOnSuccessListener
-                }
-
-                // Use Coroutine to process the image and generate the Bitmap to prevent main UI
-                CoroutineScope(Dispatchers.IO).launch {
-                    // Get bitmap for image return. reuse inverted bitmap if available, otherwise create from imageProxy
-                    val baseBitmap = invertedBitmap ?: imageProxy.toBitmap()
-
-                    // Rotate the bitmap based on the camera's rotation degrees
-                    var rotatedBitmap = rotateBitmap(baseBitmap, camera?.cameraInfo?.sensorRotationDegrees ?: 90)
-
-                    // Revert inverted image colors for the returned image (MLKit already scanned the inverted version)
-                    if (invertImage) {
-                        val revertedBitmap = invertBitmapColors(rotatedBitmap)
-                        rotatedBitmap.recycle()
-                        rotatedBitmap = revertedBitmap
-                    }
-
-                    // Clean up the base bitmap if it's not needed anymore
-                    if (baseBitmap != rotatedBitmap) {
-                        baseBitmap.recycle()
-                    }
-
-                    // Convert the final bitmap to JPEG byte array
-                    val stream = ByteArrayOutputStream()
-                    rotatedBitmap.compress(Bitmap.CompressFormat.JPEG, 80, stream)
-                    val byteArray = stream.toByteArray()
-
-                    val bmWidth = rotatedBitmap.width
-                    val bmHeight = rotatedBitmap.height
-
-                    // Call the callback with the result
-                    mobileScannerCallback(
-                        barcodeMap,
-                        byteArray,
-                        bmWidth,
-                        bmHeight
-                    )
-
-                    // Clean up resources
-                    rotatedBitmap.recycle()
-                    imageProxy.close()
-                }
-            }.addOnFailureListener { e ->
-                // Always release the frame; an unclosed ImageProxy stalls all further analysis.
-                invertedBitmap?.recycle()
-                imageProxy.close()
-                mobileScannerErrorCallback(
-                    e.localizedMessage ?: e.toString()
-                )
-            }
-        } ?: run {
-            invertedBitmap?.recycle()
+        // Scan Kit decodes synchronously, so the frame is always released here.
+        // An unclosed ImageProxy would stall all further analysis.
+        try {
+            analyzeFrame(imageProxy)
+        } catch (e: Exception) {
+            mobileScannerErrorCallback(e.localizedMessage ?: e.toString())
+        } finally {
             imageProxy.close()
         }
 
@@ -243,6 +138,119 @@ class MobileScanner(
             Handler(Looper.getMainLooper()).postDelayed({
                 scannerTimeout = false
             }, detectionTimeout)
+        }
+    }
+
+    private fun analyzeFrame(imageProxy: ImageProxy) {
+        val types = scanTypes ?: return
+        val rotationDegrees = imageProxy.imageInfo.rotationDegrees
+        var bitmap = imageProxy.toBitmap()
+        if (invertImage) {
+            val invertedBitmap = invertBitmapColors(bitmap)
+            bitmap.recycle()
+            bitmap = invertedBitmap
+        }
+
+        // Alternate single-code mode (strongest on small or damaged codes) with multi-code
+        // mode, so several codes in view are still collected by the Dart side.
+        val options = HmsScanFrameOptions.Creator()
+            .setHmsScanTypes(types.first(), *types.drop(1).toIntArray())
+            .setMultiMode(frameCounter++ % 2 == 1)
+            .setPhotoMode(false)
+            .setParseResult(false)
+            .create()
+        val result = ScanUtil.decode(activity, HmsScanFrame(bitmap), options)
+        val scans = result?.hmsScans.orEmpty().filter { scan -> !scan.originalValue.isNullOrEmpty() }
+
+        if (scans.isEmpty()) {
+            if (result?.state == HmsScanResult.SCAN_NEED_ZOOM) {
+                result.hmsScans?.firstOrNull()?.let { scan -> applyZoomSuggestion(scan.zoomValue) }
+            }
+            bitmap.recycle()
+            return
+        }
+
+        val uprightWidth = if (rotationDegrees % 180 == 0) bitmap.width else bitmap.height
+        val uprightHeight = if (rotationDegrees % 180 == 0) bitmap.height else bitmap.width
+
+        // Filter by the scan window before de-duplicating. Otherwise a code first seen
+        // outside the window is remembered as "already scanned" and gets dropped once
+        // the user moves it into the window.
+        val window = scanWindow
+        val windowScans = scans
+            .map { scan ->
+                scan to rotatePoints(scan.cornerPoints, rotationDegrees, bitmap.width, bitmap.height)
+            }
+            .filter { (_, corners) ->
+                window == null || isBarcodeInScanWindow(window, corners, uprightWidth, uprightHeight)
+            }
+
+        if (detectionSpeed == DetectionSpeed.NO_DUPLICATES) {
+            val newScannedBarcodes = windowScans.map { (scan, _) -> scan.originalValue }.sorted()
+
+            if (newScannedBarcodes == lastScanned) {
+                // New scanned is duplicate, returning
+                bitmap.recycle()
+                return
+            }
+            if (newScannedBarcodes.isNotEmpty()) {
+                lastScanned = newScannedBarcodes
+            }
+        }
+
+        if (windowScans.isEmpty()) {
+            bitmap.recycle()
+            return
+        }
+
+        val barcodeMap = windowScans.map { (scan, corners) -> scan.toData(corners) }
+
+        if (!returnImage) {
+            mobileScannerCallback(barcodeMap, null, uprightWidth, uprightHeight)
+            bitmap.recycle()
+            return
+        }
+
+        var rotatedBitmap = rotateBitmap(bitmap, rotationDegrees)
+        if (rotatedBitmap !== bitmap) {
+            bitmap.recycle()
+        }
+
+        // Revert inverted image colors for the returned image (Scan Kit scanned the inverted version)
+        if (invertImage) {
+            val revertedBitmap = invertBitmapColors(rotatedBitmap)
+            rotatedBitmap.recycle()
+            rotatedBitmap = revertedBitmap
+        }
+
+        val stream = ByteArrayOutputStream()
+        rotatedBitmap.compress(Bitmap.CompressFormat.JPEG, 80, stream)
+        mobileScannerCallback(barcodeMap, stream.toByteArray(), rotatedBitmap.width, rotatedBitmap.height)
+        rotatedBitmap.recycle()
+    }
+
+    // Maps corner points from the sensor-oriented frame into the upright image, which is the
+    // space the scan window and the returned image use.
+    private fun rotatePoints(points: Array<Point>?, rotationDegrees: Int, width: Int, height: Int): List<Point> {
+        return points.orEmpty().map { point ->
+            when (rotationDegrees) {
+                90 -> Point(height - point.y, point.x)
+                180 -> Point(width - point.x, height - point.y)
+                270 -> Point(point.y, width - point.x)
+                else -> Point(point.x, point.y)
+            }
+        }
+    }
+
+    // Applies Scan Kit's zoom suggestion for small or distant codes. Only zooms in;
+    // the zoom resets whenever the camera restarts.
+    private fun applyZoomSuggestion(suggestedZoom: Double) {
+        val cam = camera ?: return
+        val zoomState = cam.cameraInfo.zoomState.value ?: return
+        val target = suggestedZoom.toFloat()
+            .coerceAtMost(minOf(zoomState.maxZoomRatio, MAX_AUTO_ZOOM_RATIO))
+        if (target > zoomState.zoomRatio + 0.05f) {
+            cam.cameraControl.setZoomRatio(target)
         }
     }
 
@@ -324,16 +332,11 @@ class MobileScanner(
     @VisibleForTesting
     fun isBarcodeInScanWindow(
         scanWindow: List<Float>,
-        barcode: Barcode,
-        inputImage: ImageProxy
+        cornerPoints: List<Point>,
+        imageWidth: Int,
+        imageHeight: Int
     ): Boolean {
-        val cornerPoints = barcode.cornerPoints ?: return false
-
         try {
-            val rotationDegrees = inputImage.imageInfo.rotationDegrees
-            val imageWidth = if (rotationDegrees % 180 == 0) inputImage.width else inputImage.height
-            val imageHeight = if (rotationDegrees % 180 == 0) inputImage.height else inputImage.width
-
             val left = (scanWindow[0] * imageWidth).roundToInt()
             val top = (scanWindow[1] * imageHeight).roundToInt()
             val right = (scanWindow[2] * imageWidth).roundToInt()
@@ -360,7 +363,7 @@ class MobileScanner(
     @ExperimentalLensFacing
     @ExperimentalGetImage
     fun start(
-        barcodeScannerOptions: BarcodeScannerOptions?,
+        scanTypes: IntArray,
         returnImage: Boolean,
         cameraPosition: CameraSelector,
         torch: Boolean,
@@ -412,7 +415,8 @@ class MobileScanner(
         isPaused = false
 
         lastScanned = null
-        scanner = barcodeScannerFactory(barcodeScannerOptions)
+        frameCounter = 0
+        this.scanTypes = scanTypes
 
         val cameraProviderFuture = ProcessCameraProvider.getInstance(activity)
         val mainExecutor = ContextCompat.getMainExecutor(activity)
@@ -571,7 +575,7 @@ class MobileScanner(
         startGeneration++
 
         if (!force) {
-            if (!isPaused && isStopped() && scanner == null) {
+            if (!isPaused && isStopped() && scanTypes == null) {
                 throw AlreadyStopped()
             }
         }
@@ -614,8 +618,7 @@ class MobileScanner(
         surfaceProducer = null
 
         // Release the scanner.
-        scanner?.close()
-        scanner = null
+        scanTypes = null
         lastScanned = null
 
         // Shutdown the analysis executor
@@ -647,31 +650,58 @@ class MobileScanner(
      */
     fun analyzeImage(
         image: Uri,
-        scannerOptions: BarcodeScannerOptions?,
+        scanTypes: IntArray,
         onSuccess: AnalyzerSuccessCallback,
         onError: AnalyzerErrorCallback) {
-        val inputImage: InputImage
+        CoroutineScope(Dispatchers.Default).launch {
+            val bitmap = try {
+                decodeSampledBitmap(image)
+            } catch (_: Exception) {
+                null
+            }
+            if (bitmap == null) {
+                onError(MobileScannerErrorCodes.ANALYZE_IMAGE_NO_VALID_IMAGE_ERROR_MESSAGE)
+                return@launch
+            }
 
-        try {
-            inputImage = InputImage.fromFilePath(activity, image)
-        } catch (_: IOException) {
-            onError(MobileScannerErrorCodes.ANALYZE_IMAGE_NO_VALID_IMAGE_ERROR_MESSAGE)
-
-            return
+            try {
+                // Multi-code mode finds every code in the photo; single-code mode is the
+                // stronger fallback for a single hard-to-read code.
+                val scans = decodePhoto(bitmap, scanTypes, multiMode = true)
+                    .ifEmpty { decodePhoto(bitmap, scanTypes, multiMode = false) }
+                onSuccess(scans.map { scan -> scan.toData(scan.cornerPoints.orEmpty().toList()) })
+            } catch (e: Exception) {
+                onError(e.localizedMessage ?: e.toString())
+            } finally {
+                bitmap.recycle()
+            }
         }
+    }
 
-        // Use a short lived scanner instance, which is closed when the analysis is done.
-        val barcodeScanner: BarcodeScanner = barcodeScannerFactory(scannerOptions)
+    private fun decodePhoto(bitmap: Bitmap, scanTypes: IntArray, multiMode: Boolean): List<HmsScan> {
+        val options = HmsScanFrameOptions.Creator()
+            .setHmsScanTypes(scanTypes.first(), *scanTypes.drop(1).toIntArray())
+            .setMultiMode(multiMode)
+            .setPhotoMode(true)
+            .setParseResult(false)
+            .create()
+        return ScanUtil.decode(activity, HmsScanFrame(bitmap), options)
+            ?.hmsScans.orEmpty()
+            .filter { scan -> !scan.originalValue.isNullOrEmpty() }
+    }
 
-        barcodeScanner.process(inputImage).addOnSuccessListener { barcodes ->
-            val barcodeMap = barcodes.map { barcode -> barcode.data }
+    private fun decodeSampledBitmap(uri: Uri): Bitmap? {
+        val resolver = activity.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
-            onSuccess(barcodeMap)
-        }.addOnFailureListener { e ->
-            onError(e.localizedMessage ?: e.toString())
-        }.addOnCompleteListener {
-            barcodeScanner.close()
+        var sampleSize = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sampleSize * 2) >= MAX_IMAGE_DIMENSION) {
+            sampleSize *= 2
         }
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
     }
 
     /**

@@ -2,6 +2,9 @@ package com.saomaxia.saomaxia
 
 import android.content.Intent
 import android.net.Uri
+import android.net.wifi.WifiNetworkSuggestion
+import android.os.Build
+import android.provider.Settings
 import android.webkit.MimeTypeMap
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.android.FlutterActivity
@@ -48,6 +51,49 @@ class MainActivity : FlutterActivity() {
             } else {
                 result.notImplemented()
             }
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            WIFI_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "addNetwork") {
+                result.success(
+                    addWifiNetwork(
+                        ssid = call.argument<String>("ssid") ?: "",
+                        password = call.argument<String>("password") ?: "",
+                        security = call.argument<String>("security") ?: "",
+                        hidden = call.argument<Boolean>("hidden") ?: false,
+                    ),
+                )
+            } else {
+                result.notImplemented()
+            }
+        }
+    }
+
+    /// Opens the system "save network" dialog (Android 11+). Returns false when the
+    /// network cannot be offered this way, so the caller falls back to Wi-Fi settings.
+    private fun addWifiNetwork(ssid: String, password: String, security: String, hidden: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || ssid.isEmpty()) return false
+
+        return try {
+            val builder = WifiNetworkSuggestion.Builder()
+                .setSsid(ssid)
+                .setIsHiddenSsid(hidden)
+            when {
+                security == "WEP" -> return false
+                security == "SAE" || security == "WPA3" -> builder.setWpa3Passphrase(password)
+                password.isNotEmpty() && security != "NOPASS" -> builder.setWpa2Passphrase(password)
+            }
+            val intent = Intent(Settings.ACTION_WIFI_ADD_NETWORKS).putParcelableArrayListExtra(
+                Settings.EXTRA_WIFI_NETWORK_LIST,
+                arrayListOf(builder.build()),
+            )
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -116,6 +162,7 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val SHARED_IMAGE_CHANNEL = "com.saomaxia.saomaxia/shared_image"
         const val APP_TASK_CHANNEL = "com.saomaxia.saomaxia/app_task"
+        const val WIFI_CHANNEL = "com.saomaxia.saomaxia/wifi"
         const val SHARED_IMAGES_DIRECTORY = "shared_images"
     }
 }

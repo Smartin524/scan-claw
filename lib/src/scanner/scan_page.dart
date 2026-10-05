@@ -246,30 +246,65 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     HapticFeedback.mediumImpact();
     await _controller.stop();
     await _recordScan(value);
+    if (!mounted) return;
 
+    if (resolveScanTarget(value).destination == ScanDestination.text) {
+      await _showTextResult(value);
+    } else {
+      await _launchValue(value);
+    }
+  }
+
+  Future<void> _launchValue(String value) async {
     _launchingExternalApp = true;
     final outcome = await _launcher.open(value);
     if (!mounted) return;
 
     if (outcome == LaunchOutcome.failed) {
       _launchingExternalApp = false;
-      _handlingResult = false;
       await Clipboard.setData(ClipboardData(text: value));
       if (!mounted) return;
-      setState(() {
-        _pendingTargets = null;
-        _confirmationTarget = null;
-        _frozenImage = null;
-        _frozenCaptureSize = Size.zero;
-      });
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('无法打开目标应用，已复制扫码内容')));
-      await _startSelectedCamera();
+      await _resetAndResumeScanning();
       return;
     }
 
     await AppTaskController.finish();
+  }
+
+  Future<void> _showTextResult(String value) async {
+    final action = await showModalBottomSheet<_TextAction>(
+      context: context,
+      showDragHandle: true,
+      builder: (BuildContext context) => _TextResultSheet(text: value),
+    );
+    if (!mounted) return;
+
+    switch (action) {
+      case _TextAction.alipay:
+        await _launchValue(value);
+      case _TextAction.copy:
+        await Clipboard.setData(ClipboardData(text: value));
+        _showMessage('已复制扫码内容');
+        await _resetAndResumeScanning();
+      case null:
+        await _resetAndResumeScanning();
+    }
+  }
+
+  Future<void> _resetAndResumeScanning() async {
+    if (!mounted) return;
+
+    _handlingResult = false;
+    setState(() {
+      _pendingTargets = null;
+      _confirmationTarget = null;
+      _frozenImage = null;
+      _frozenCaptureSize = Size.zero;
+    });
+    await _resumeCamera();
   }
 
   Future<void> _openPendingTarget(ScanTarget target) async {
@@ -652,7 +687,7 @@ class _GalleryCodePicker extends StatelessWidget {
                   final target = targets[index];
                   return ListTile(
                     leading: CircleAvatar(child: Text('${index + 1}')),
-                    title: Text('用${target.destinationLabel}打开'),
+                    title: Text(target.actionLabel),
                     subtitle: Text(
                       target.rawValue,
                       maxLines: 2,
@@ -663,6 +698,62 @@ class _GalleryCodePicker extends StatelessWidget {
                   );
                 },
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+enum _TextAction { copy, alipay }
+
+class _TextResultSheet extends StatelessWidget {
+  const _TextResultSheet({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            const Text(
+              '扫码内容',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 280),
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  text,
+                  style: const TextStyle(height: 1.4),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.pop(context, _TextAction.alipay),
+                    child: const Text('用支付宝打开'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(context, _TextAction.copy),
+                    child: const Text('复制'),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

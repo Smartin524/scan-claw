@@ -106,6 +106,8 @@ class _HistoryRow extends StatelessWidget {
         const Color(0xFF1677FF),
       ),
       ScanDestination.chrome => (Icons.language_rounded, AppColors.brand),
+      ScanDestination.wifi => (Icons.wifi_rounded, const Color(0xFF7C5CFF)),
+      ScanDestination.text => (Icons.notes_rounded, const Color(0xFF8E8E93)),
     };
 
     return Material(

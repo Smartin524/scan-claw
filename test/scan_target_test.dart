@@ -9,7 +9,6 @@ void main() {
 
       expect(target.uri.toString(), 'https://example.com/a?b=1');
       expect(target.destination, ScanDestination.chrome);
-      expect(target.isSearch, isFalse);
     });
 
     test('adds HTTPS to domain-like values', () {
@@ -17,24 +16,33 @@ void main() {
 
       expect(target.uri.toString(), 'https://example.com/path');
       expect(target.destination, ScanDestination.chrome);
-      expect(target.isSearch, isFalse);
     });
 
-    test('searches for plain text', () {
+    test('shows plain text in the app', () {
       final target = resolveScanTarget('扫码虾 测试');
 
       expect(target.uri.host, 'www.google.com');
       expect(target.uri.queryParameters['q'], '扫码虾 测试');
-      expect(target.destination, ScanDestination.alipay);
-      expect(target.isSearch, isTrue);
+      expect(target.destination, ScanDestination.text);
     });
 
-    test('routes unclassified payloads to Alipay without executing them', () {
+    test('treats unclassified payloads as text without executing them', () {
       final target = resolveScanTarget('javascript:alert(1)');
 
       expect(target.uri.scheme, 'https');
+      expect(target.destination, ScanDestination.text);
+    });
+
+    test('routes EMVCo payment codes to Alipay', () {
+      final target = resolveScanTarget('00020101021126...');
+
       expect(target.destination, ScanDestination.alipay);
-      expect(target.isSearch, isTrue);
+    });
+
+    test('routes Wi-Fi credentials to Wi-Fi', () {
+      final target = resolveScanTarget('WIFI:T:WPA;S:Home;P:secret;;');
+
+      expect(target.destination, ScanDestination.wifi);
     });
 
     test('routes WeChat payment schemes to WeChat', () {

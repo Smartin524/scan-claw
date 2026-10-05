@@ -5,8 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'scan_target.dart';
+import 'wifi_payload.dart';
 
-enum LaunchOutcome { chrome, externalBrowser, wechat, alipay, failed }
+enum LaunchOutcome { chrome, externalBrowser, wechat, alipay, wifi, failed }
 
 class ScanResultLauncher {
   const ScanResultLauncher();
@@ -14,9 +15,15 @@ class ScanResultLauncher {
   static const _chromePackage = 'com.android.chrome';
   static const _wechatPackage = 'com.tencent.mm';
   static const _alipayPackage = 'com.eg.android.AlipayGphone';
+  static const _wifiChannel = MethodChannel('com.saomaxia.saomaxia/wifi');
 
   Future<LaunchOutcome> open(String rawValue) async {
     final target = resolveScanTarget(rawValue);
+
+    // Never hand Wi-Fi credentials to the web search fallback.
+    if (target.destination == ScanDestination.wifi) {
+      return await _connectWifi(target.rawValue) ?? LaunchOutcome.failed;
+    }
 
     if (Platform.isAndroid) {
       final appOutcome = await _openAndroidApp(target);
@@ -38,7 +45,7 @@ class ScanResultLauncher {
         target.uri,
         LaunchOutcome.wechat,
       ),
-      ScanDestination.alipay => (
+      ScanDestination.alipay || ScanDestination.text => (
         _alipayPackage,
         buildAlipayRoute(target.rawValue),
         LaunchOutcome.alipay,
@@ -48,6 +55,7 @@ class ScanResultLauncher {
         target.uri,
         LaunchOutcome.chrome,
       ),
+      ScanDestination.wifi => throw StateError('Wi-Fi is handled by open'),
     };
 
     try {
@@ -73,6 +81,38 @@ class ScanResultLauncher {
         },
       ).launch();
       return LaunchOutcome.wechat;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  Future<LaunchOutcome?> _connectWifi(String rawValue) async {
+    final wifi = parseWifiPayload(rawValue);
+    if (wifi == null) return null;
+
+    try {
+      final added = await _wifiChannel
+          .invokeMethod<bool>('addNetwork', <String, Object>{
+            'ssid': wifi.ssid,
+            'password': wifi.password,
+            'security': wifi.security,
+            'hidden': wifi.hidden,
+          });
+      if (added == true) return LaunchOutcome.wifi;
+    } on PlatformException {
+      // Fall back to the system Wi-Fi list below.
+    }
+
+    // Older Android versions or unsupported security types: copy the password
+    // and let the user pick the network in the system Wi-Fi list.
+    if (wifi.password.isNotEmpty) {
+      await Clipboard.setData(ClipboardData(text: wifi.password));
+    }
+    try {
+      await const AndroidIntent(
+        action: 'android.settings.WIFI_SETTINGS',
+      ).launch();
+      return LaunchOutcome.wifi;
     } on PlatformException {
       return null;
     }

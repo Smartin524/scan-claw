@@ -1,32 +1,52 @@
-enum ScanDestination { chrome, wechat, alipay }
+import 'wifi_payload.dart';
+
+enum ScanDestination { chrome, wechat, alipay, wifi, text }
 
 class ScanTarget {
   const ScanTarget({
     required this.rawValue,
     required this.uri,
     required this.destination,
-    this.isSearch = false,
   });
 
   final String rawValue;
   final Uri uri;
   final ScanDestination destination;
-  final bool isSearch;
 
   String get destinationLabel => switch (destination) {
     ScanDestination.chrome => 'Chrome',
     ScanDestination.wechat => '微信',
     ScanDestination.alipay => '支付宝',
+    ScanDestination.wifi => 'Wi-Fi',
+    ScanDestination.text => '文本',
+  };
+
+  String get actionLabel => switch (destination) {
+    ScanDestination.wifi => '连接 Wi-Fi',
+    ScanDestination.text => '查看文本',
+    _ => '用$destinationLabel打开',
   };
 }
 
 /// Resolves a QR payload to a deliberately small set of trusted destinations.
 ///
 /// WeChat and Alipay payment links are routed to their own apps. Ordinary web
-/// links stay in Chrome. Non-web or otherwise unclassified payloads are handed
-/// to Alipay as the preferred universal QR handler.
+/// links stay in Chrome. Wi-Fi credentials are offered to the system, generic
+/// EMVCo payment codes go to Alipay, and any other text is shown in the app.
 ScanTarget resolveScanTarget(String rawValue) {
   final value = rawValue.trim();
+  final searchUri = Uri.https('www.google.com', '/search', <String, String>{
+    'q': value,
+  });
+
+  if (isWifiPayload(value)) {
+    return ScanTarget(
+      rawValue: value,
+      uri: searchUri,
+      destination: ScanDestination.wifi,
+    );
+  }
+
   final parsed = Uri.tryParse(value);
 
   if (parsed != null && _isWechatTarget(parsed)) {
@@ -65,11 +85,17 @@ ScanTarget resolveScanTarget(String rawValue) {
 
   return ScanTarget(
     rawValue: value,
-    uri: Uri.https('www.google.com', '/search', <String, String>{'q': value}),
-    destination: ScanDestination.alipay,
-    isSearch: true,
+    uri: searchUri,
+    destination:
+        _isEmvPaymentCode(value)
+            ? ScanDestination.alipay
+            : ScanDestination.text,
   );
 }
+
+/// EMVCo merchant-presented payment codes (UnionPay and others) start with the
+/// payload format indicator `000201`.
+bool _isEmvPaymentCode(String value) => value.startsWith('000201');
 
 bool _isWechatTarget(Uri uri) {
   final scheme = uri.scheme.toLowerCase();

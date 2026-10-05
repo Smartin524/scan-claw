@@ -255,8 +255,8 @@ class _CodeSelectionTarget extends StatelessWidget {
           child: Semantics(
             button: true,
             label:
-                '用${mapped.detected.target.destinationLabel}'
-                '打开二维码 ${mapped.index + 1}',
+                '${mapped.detected.target.actionLabel}'
+                ' 二维码 ${mapped.index + 1}',
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
               onTap: onPressed,
@@ -422,4 +422,6 @@ Color _destinationColor(ScanDestination destination) => switch (destination) {
   ScanDestination.wechat => const Color(0xFF24C267),
   ScanDestination.alipay => const Color(0xFF2C86FF),
   ScanDestination.chrome => AppColors.brand,
+  ScanDestination.wifi => const Color(0xFF7C5CFF),
+  ScanDestination.text => const Color(0xFF8E8E93),
 };
