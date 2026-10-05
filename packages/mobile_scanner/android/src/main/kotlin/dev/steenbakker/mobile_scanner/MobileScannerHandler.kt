@@ -90,8 +90,12 @@ class MobileScannerHandler(
         barcodeHandler.publishEvent(mapOf("name" to "torchState", "data" to state))
     }
 
-    private val zoomScaleStateCallback: ZoomScaleStateCallback = {zoomScale: Double ->
-        barcodeHandler.publishEvent(mapOf("name" to "zoomScaleState", "data" to zoomScale))
+    private val zoomScaleStateCallback: ZoomScaleStateCallback = { zoomScale: Double, zoomRatio: Double ->
+        barcodeHandler.publishEvent(mapOf(
+            "name" to "zoomScaleState",
+            "data" to zoomScale,
+            "zoomRatio" to zoomRatio,
+        ))
     }
 
     init {

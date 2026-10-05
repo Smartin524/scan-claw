@@ -147,6 +147,7 @@ class MobileScannerController extends ValueNotifier<MobileScannerState> {
   StreamSubscription<BarcodeCapture?>? _barcodesSubscription;
   StreamSubscription<TorchState>? _torchStateSubscription;
   StreamSubscription<double>? _zoomScaleSubscription;
+  StreamSubscription<double>? _zoomRatioSubscription;
   StreamSubscription<DeviceOrientation>? _deviceOrientationSubscription;
 
   bool _isDisposed = false;
@@ -179,11 +180,13 @@ class MobileScannerController extends ValueNotifier<MobileScannerState> {
     unawaited(_barcodesSubscription?.cancel());
     unawaited(_torchStateSubscription?.cancel());
     unawaited(_zoomScaleSubscription?.cancel());
+    unawaited(_zoomRatioSubscription?.cancel());
     unawaited(_deviceOrientationSubscription?.cancel());
 
     _barcodesSubscription = null;
     _torchStateSubscription = null;
     _zoomScaleSubscription = null;
+    _zoomRatioSubscription = null;
     _deviceOrientationSubscription = null;
   }
 
@@ -225,6 +228,19 @@ class MobileScannerController extends ValueNotifier<MobileScannerState> {
 
           value = value.copyWith(zoomScale: zoomScale);
         });
+
+    if (MobileScannerPlatform.instance
+        case final MethodChannelMobileScanner implementation) {
+      _zoomRatioSubscription = implementation.zoomRatioStream.listen((
+        zoomRatio,
+      ) {
+        if (_isDisposed) {
+          return;
+        }
+
+        value = value.copyWith(zoomRatio: zoomRatio);
+      });
+    }
 
     if (MobileScannerPlatform.instance
         case final MethodChannelMobileScanner implementation
@@ -521,6 +537,7 @@ class MobileScannerController extends ValueNotifier<MobileScannerState> {
           size: Size.zero,
           torchState: TorchState.unavailable,
           zoomScale: 1,
+          zoomRatio: 1,
         );
       }
     }

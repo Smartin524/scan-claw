@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -534,6 +535,19 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
               )
             else ...<Widget>[
               const _ScannerShade(),
+              if (_confirmationTarget == null &&
+                  _frozenImage == null &&
+                  !_historyOpen)
+                ValueListenableBuilder<MobileScannerState>(
+                  valueListenable: _controller,
+                  builder:
+                      (
+                        BuildContext context,
+                        MobileScannerState state,
+                        Widget? child,
+                      ) => state.isRunning ? child! : const SizedBox.shrink(),
+                  child: const _ScanLine(),
+                ),
               if (_confirmationTarget case final confirmationTarget?)
                 ScanConfirmationDot(
                   target: confirmationTarget,
@@ -563,18 +577,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
       alignment: Alignment.centerRight,
       child: Container(
         padding: const EdgeInsets.all(5),
-        decoration: BoxDecoration(
-          color: const Color(0xFF151310).withValues(alpha: 0.82),
-          shape: BoxShape.circle,
-          border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-          boxShadow: const <BoxShadow>[
-            BoxShadow(
-              color: Color(0x52000000),
-              blurRadius: 24,
-              offset: Offset(0, 10),
-            ),
-          ],
-        ),
+        decoration: _controlSurfaceDecoration(shape: BoxShape.circle),
         child: SizedBox.square(
           dimension: 52,
           child: IconButton(
@@ -614,14 +617,20 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   }
 
   Widget _buildControls() {
-    return _ScannerControls(
-      torchEnabled: _torchEnabled,
-      selectedLens: _selectedLens,
-      x3Available: _supportedLenses.contains(CameraLensType.x3),
-      x6Available: _supportedLenses.contains(CameraLensType.x6),
-      onToggleTorch: _toggleTorch,
-      onPickGallery: _scanGalleryImage,
-      onSelectedLens: _selectLens,
+    return ValueListenableBuilder<MobileScannerState>(
+      valueListenable: _controller,
+      builder: (BuildContext context, MobileScannerState state, Widget? _) {
+        return _ScannerControls(
+          torchEnabled: _torchEnabled,
+          selectedLens: _selectedLens,
+          zoomRatio: state.zoomRatio,
+          x3Available: _supportedLenses.contains(CameraLensType.x3),
+          x6Available: _supportedLenses.contains(CameraLensType.x6),
+          onToggleTorch: _toggleTorch,
+          onPickGallery: _scanGalleryImage,
+          onSelectedLens: _selectLens,
+        );
+      },
     );
   }
 
@@ -766,6 +775,7 @@ class _ScannerControls extends StatelessWidget {
   const _ScannerControls({
     required this.torchEnabled,
     required this.selectedLens,
+    required this.zoomRatio,
     required this.x3Available,
     required this.x6Available,
     required this.onToggleTorch,
@@ -775,27 +785,30 @@ class _ScannerControls extends StatelessWidget {
 
   final bool torchEnabled;
   final CameraLensType selectedLens;
+
+  /// Zoom applied on top of the selected lens, e.g. by automatic zoom.
+  final double zoomRatio;
   final bool x3Available;
   final bool x6Available;
   final VoidCallback onToggleTorch;
   final VoidCallback onPickGallery;
   final ValueChanged<CameraLensType> onSelectedLens;
 
+  /// Shows the effective magnification on the selected lens button, so an
+  /// automatic zoom reads as e.g. ×1.8 instead of a stale ×1.
+  String _lensLabel(CameraLensType lens, int baseZoom) {
+    if (lens != selectedLens || zoomRatio < 1.05) return '×$baseZoom';
+    final zoom = baseZoom * zoomRatio;
+    final text = zoom >= 10 ? zoom.round().toString() : zoom.toStringAsFixed(1);
+    return '×${text.endsWith('.0') ? text.substring(0, text.length - 2) : text}';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(5),
-      decoration: BoxDecoration(
-        color: const Color(0xFF151310).withValues(alpha: 0.82),
+      decoration: _controlSurfaceDecoration(
         borderRadius: BorderRadius.circular(31),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-        boxShadow: const <BoxShadow>[
-          BoxShadow(
-            color: Color(0x52000000),
-            blurRadius: 24,
-            offset: Offset(0, 10),
-          ),
-        ],
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -805,26 +818,26 @@ class _ScannerControls extends StatelessWidget {
             icon:
                 torchEnabled
                     ? Icons.flashlight_on_rounded
-                    : Icons.flashlight_off_rounded,
+                    : Icons.flashlight_on_outlined,
             selected: torchEnabled,
             onPressed: onToggleTorch,
           ),
           const SizedBox(width: 4),
           _ControlButton(
-            label: '×1',
+            label: _lensLabel(CameraLensType.any, 1),
             selected: selectedLens == CameraLensType.any,
             onPressed: () => onSelectedLens(CameraLensType.any),
           ),
           const SizedBox(width: 4),
           _ControlButton(
-            label: '×3',
+            label: _lensLabel(CameraLensType.x3, 3),
             selected: selectedLens == CameraLensType.x3,
             enabled: x3Available,
             onPressed: () => onSelectedLens(CameraLensType.x3),
           ),
           const SizedBox(width: 4),
           _ControlButton(
-            label: '×6',
+            label: _lensLabel(CameraLensType.x6, 6),
             selected: selectedLens == CameraLensType.x6,
             enabled: x6Available,
             onPressed: () => onSelectedLens(CameraLensType.x6),
@@ -910,24 +923,25 @@ class _ScannerShadePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final frame = _scannerFrameFor(size);
     final framePath =
-        Path()
-          ..addRRect(RRect.fromRectAndRadius(frame, const Radius.circular(28)));
+        Path()..addRRect(
+          RRect.fromRectAndRadius(frame, const Radius.circular(_frameRadius)),
+        );
     final shadePath =
         Path()
           ..addRect(Offset.zero & size)
           ..addPath(framePath, Offset.zero)
           ..fillType = PathFillType.evenOdd;
 
-    canvas.drawPath(shadePath, Paint()..color = Colors.black54);
+    canvas.drawPath(shadePath, Paint()..color = const Color(0x73000000));
 
     final cornerPaint =
         Paint()
           ..color = AppColors.brand
-          ..strokeWidth = 4
+          ..strokeWidth = 3
           ..strokeCap = StrokeCap.round
           ..style = PaintingStyle.stroke;
-    const cornerLength = 30.0;
-    const radius = 28.0;
+    const cornerLength = 22.0;
+    const radius = _frameRadius;
 
     final corners = <Path>[
       Path()
@@ -979,6 +993,116 @@ class _ScannerShadePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ScannerShadePainter oldDelegate) => false;
+}
+
+const double _frameRadius = 28;
+
+/// Shared surface for the floating controls, so every control reads as one set.
+BoxDecoration _controlSurfaceDecoration({
+  BoxShape shape = BoxShape.rectangle,
+  BorderRadius? borderRadius,
+}) {
+  return BoxDecoration(
+    color: const Color(0xFF151310).withValues(alpha: 0.82),
+    shape: shape,
+    borderRadius: borderRadius,
+    border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+    boxShadow: const <BoxShadow>[
+      BoxShadow(
+        color: Color(0x52000000),
+        blurRadius: 24,
+        offset: Offset(0, 10),
+      ),
+    ],
+  );
+}
+
+/// A soft brand-colored band sweeping down the scan frame while the camera is live.
+class _ScanLine extends StatefulWidget {
+  const _ScanLine();
+
+  @override
+  State<_ScanLine> createState() => _ScanLineState();
+}
+
+class _ScanLineState extends State<_ScanLine>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animation = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2400),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _animation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: CustomPaint(painter: _ScanLinePainter(_animation)),
+    );
+  }
+}
+
+class _ScanLinePainter extends CustomPainter {
+  _ScanLinePainter(this.progress) : super(repaint: progress);
+
+  final Animation<double> progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final frame = _scannerFrameFor(size).deflate(6);
+    final t = Curves.easeInOut.transform(progress.value);
+    // Fade in at the top and out at the bottom so the loop has no hard cut.
+    final opacity = (math.min(t, 1 - t) * 6).clamp(0.0, 1.0);
+    if (opacity == 0) return;
+
+    final lineY = frame.top + frame.height * t;
+    const bandHeight = 64.0;
+
+    canvas.save();
+    canvas.clipRRect(
+      RRect.fromRectAndRadius(frame, const Radius.circular(_frameRadius - 6)),
+    );
+
+    final band = Rect.fromLTRB(
+      frame.left,
+      lineY - bandHeight,
+      frame.right,
+      lineY,
+    );
+    canvas.drawRect(
+      band,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            AppColors.brand.withValues(alpha: 0),
+            AppColors.brand.withValues(alpha: 0.22 * opacity),
+          ],
+        ).createShader(band),
+    );
+
+    final line = Rect.fromLTRB(frame.left, lineY - 1, frame.right, lineY + 1);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(line, const Radius.circular(1)),
+      Paint()
+        ..shader = LinearGradient(
+          colors: <Color>[
+            AppColors.brand.withValues(alpha: 0),
+            AppColors.brand.withValues(alpha: opacity),
+            AppColors.brand.withValues(alpha: 0),
+          ],
+        ).createShader(line),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_ScanLinePainter oldDelegate) => false;
 }
 
 Rect _scannerFrameFor(Size size) {

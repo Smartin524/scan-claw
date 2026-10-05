@@ -266,6 +266,13 @@ class MethodChannelMobileScanner extends MobileScannerPlatform {
         .map((event) => event['data'] as double? ?? 0.0);
   }
 
+  /// Get the stream of camera zoom ratio changes, such as automatic zoom.
+  Stream<double> get zoomRatioStream {
+    return eventsStream
+        .where((event) => event['name'] == kZoomScaleStateEventName)
+        .map((event) => event['zoomRatio'] as double? ?? 1.0);
+  }
+
   @override
   Future<BarcodeCapture?> analyzeImage(
     String path, {

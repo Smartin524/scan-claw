@@ -7,5 +7,5 @@ typealias AnalyzerErrorCallback = (message: String) -> Unit
 typealias AnalyzerSuccessCallback = (barcodes: List<Map<String, Any?>>) -> Unit
 typealias MobileScannerErrorCallback = (error: String) -> Unit
 typealias TorchStateCallback = (state: Int) -> Unit
-typealias ZoomScaleStateCallback = (zoomScale: Double) -> Unit
+typealias ZoomScaleStateCallback = (zoomScale: Double, zoomRatio: Double) -> Unit
 typealias MobileScannerStartedCallback = (parameters: MobileScannerStartParameters) -> Unit

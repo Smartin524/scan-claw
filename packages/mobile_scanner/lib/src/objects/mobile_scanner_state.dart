@@ -22,6 +22,7 @@ class MobileScannerState {
     required this.torchState,
     required this.zoomScale,
     required this.deviceOrientation,
+    this.zoomRatio = 1,
     this.error,
   });
 
@@ -80,6 +81,9 @@ class MobileScannerState {
   /// The current zoom scale of the camera.
   final double zoomScale;
 
+  /// The current zoom ratio of the camera, where 1 is no zoom (Android only).
+  final double zoomRatio;
+
   /// The current device UI orientation.
   final DeviceOrientation deviceOrientation;
 
@@ -102,6 +106,7 @@ class MobileScannerState {
     TorchState? torchState,
     DeviceOrientation? deviceOrientation,
     double? zoomScale,
+    double? zoomRatio,
   }) {
     return MobileScannerState(
       availableCameras: availableCameras ?? this.availableCameras,
@@ -115,6 +120,7 @@ class MobileScannerState {
       torchState: torchState ?? this.torchState,
       deviceOrientation: deviceOrientation ?? this.deviceOrientation,
       zoomScale: zoomScale ?? this.zoomScale,
+      zoomRatio: zoomRatio ?? this.zoomRatio,
     );
   }
 }

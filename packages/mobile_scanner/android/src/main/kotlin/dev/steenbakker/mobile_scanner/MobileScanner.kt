@@ -491,7 +491,7 @@ class MobileScanner(
 
                 // Register the zoom scale listener
                 it.cameraInfo.zoomState.observe(activity) { state ->
-                    zoomScaleStateCallback(state.linearZoom.toDouble())
+                    zoomScaleStateCallback(state.linearZoom.toDouble(), state.zoomRatio.toDouble())
                 }
 
                 // Enable torch if provided
