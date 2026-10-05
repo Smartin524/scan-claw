@@ -137,13 +137,24 @@ class MobileScanner(
 
         scanner?.let {
             it.process(inputImage).addOnSuccessListener { barcodes ->
+                // Filter by the scan window before de-duplicating. Otherwise a code first seen
+                // outside the window is remembered as "already scanned" and gets dropped once
+                // the user moves it into the window.
+                val window = scanWindow
+                val windowBarcodes = if (window == null) {
+                    barcodes
+                } else {
+                    barcodes.filter { barcode -> isBarcodeInScanWindow(window, barcode, imageProxy) }
+                }
+
                 if (detectionSpeed == DetectionSpeed.NO_DUPLICATES) {
-                    val newScannedBarcodes = barcodes.mapNotNull {
+                    val newScannedBarcodes = windowBarcodes.mapNotNull {
                         barcode -> barcode.rawValue
                     }.sorted()
 
                     if (newScannedBarcodes == lastScanned) {
                         // New scanned is duplicate, returning
+                        invertedBitmap?.recycle()
                         imageProxy.close()
                         return@addOnSuccessListener
                     }
@@ -152,20 +163,10 @@ class MobileScanner(
                     }
                 }
 
-                val barcodeMap: MutableList<Map<String, Any?>> = mutableListOf()
-
-                for (barcode in barcodes) {
-                    if (scanWindow == null) {
-                        barcodeMap.add(barcode.data)
-                        continue
-                    }
-
-                    if (isBarcodeInScanWindow(scanWindow!!, barcode, imageProxy)) {
-                        barcodeMap.add(barcode.data)
-                    }
-                }
+                val barcodeMap = windowBarcodes.map { barcode -> barcode.data }
 
                 if (barcodeMap.isEmpty()) {
+                    invertedBitmap?.recycle()
                     imageProxy.close()
                     return@addOnSuccessListener
                 }
@@ -225,10 +226,16 @@ class MobileScanner(
                     imageProxy.close()
                 }
             }.addOnFailureListener { e ->
+                // Always release the frame; an unclosed ImageProxy stalls all further analysis.
+                invertedBitmap?.recycle()
+                imageProxy.close()
                 mobileScannerErrorCallback(
                     e.localizedMessage ?: e.toString()
                 )
             }
+        } ?: run {
+            invertedBitmap?.recycle()
+            imageProxy.close()
         }
 
         if (detectionSpeed == DetectionSpeed.NORMAL) {
@@ -333,8 +340,13 @@ class MobileScanner(
             val bottom = (scanWindow[3] * imageHeight).roundToInt()
 
             val scaledScanWindow = Rect(left, top, right, bottom)
+            if (cornerPoints.isEmpty()) return false
 
-            return cornerPoints.all { scaledScanWindow.contains(it.x, it.y) }
+            // Accept a code whose center is inside the window. Requiring every corner inside
+            // rejects large or close-up codes that slightly overflow the frame.
+            val centerX = cornerPoints.map { it.x }.average().roundToInt()
+            val centerY = cornerPoints.map { it.y }.average().roundToInt()
+            return scaledScanWindow.contains(centerX, centerY)
         } catch (_: IllegalArgumentException) {
             // Rounding of the scan window dimensions can fail, due to encountering NaN.
             // If we get NaN, rather than give a false positive, just return false.
