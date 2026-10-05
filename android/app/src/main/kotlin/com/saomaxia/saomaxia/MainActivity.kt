@@ -13,13 +13,13 @@ import java.io.File
 
 class MainActivity : FlutterActivity() {
     private var sharedImageChannel: MethodChannel? = null
-    private var pendingSharedImagePath: String? = null
+    private var pendingSharedImage: Map<String, Any>? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
         clearAbandonedSharedImages()
-        pendingSharedImagePath = importSharedImage(intent)
+        pendingSharedImage = sharedImageMessage(intent)
         sharedImageChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             SHARED_IMAGE_CHANNEL,
@@ -27,8 +27,8 @@ class MainActivity : FlutterActivity() {
             channel.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "takeInitialSharedImage" -> {
-                        result.success(pendingSharedImagePath)
-                        pendingSharedImagePath = null
+                        result.success(pendingSharedImage)
+                        pendingSharedImage = null
                     }
                     "releaseSharedImage" -> {
                         val path = call.argument<String>("path")
@@ -101,13 +101,22 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
 
-        val importedPath = importSharedImage(intent) ?: return
+        val message = sharedImageMessage(intent) ?: return
         val channel = sharedImageChannel
         if (channel == null) {
-            pendingSharedImagePath = importedPath
+            pendingSharedImage = message
         } else {
-            channel.invokeMethod("sharedImage", importedPath)
+            channel.invokeMethod("sharedImage", message)
         }
+    }
+
+    /// Imports a shared image or screen capture and describes it for the Dart side.
+    private fun sharedImageMessage(intent: Intent?): Map<String, Any>? {
+        val path = importSharedImage(intent) ?: return null
+        return mapOf(
+            "path" to path,
+            "fromScreen" to (intent?.action == ScreenScanService.ACTION_SCAN_SCREEN),
+        )
     }
 
     private fun importSharedImage(intent: Intent?): String? {
