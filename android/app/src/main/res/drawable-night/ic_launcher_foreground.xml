@@ -28,9 +28,9 @@
         android:pathData="M38.74,63.51H42.26A2.23,2.23 0,0 1 44.49,65.74V69.26A2.23,2.23 0,0 1 42.26,71.49H38.74A2.23,2.23 0,0 1 36.51,69.26V65.74A2.23,2.23 0,0 1 38.74,63.51Z" />
     <path
         android:fillAlpha="0.2"
-        android:fillColor="#2F7BFF"
+        android:fillColor="#3D8BFF"
         android:pathData="M57.5,67.5A10,10 0,1 1 77.5,67.5A10,10 0,1 1 57.5,67.5Z" />
     <path
-        android:fillColor="#2F7BFF"
+        android:fillColor="#3D8BFF"
         android:pathData="M62.1,67.5A5.4,5.4 0,1 1 72.9,67.5A5.4,5.4 0,1 1 62.1,67.5Z" />
 </vector>

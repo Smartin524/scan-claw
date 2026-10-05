@@ -19,8 +19,10 @@ DOT_RADIUS = 5.4
 HALO_RADIUS = 10
 HALO_ALPHA = 0.2
 
-LIGHT = {"bg": ("#3B8CFF", "#1E5FE8"), "fg": "#FFFFFF", "accent": "#FFFFFF"}
-DARK = {"bg": ("#1A1F27", "#0D1015"), "fg": "#EEF2F8", "accent": "#2F7BFF"}
+# Light: white tile, ink finders. Dark: neutral grey tile sampled from ColorOS's own
+# dark icons (#2C2B2B -> #161616), light finders. The brand-blue dot is shared.
+LIGHT = {"bg": ("#FFFFFF", "#EEF1F5"), "fg": "#1B2433", "accent": "#287CFF"}
+DARK = {"bg": ("#2E2E30", "#18181A"), "fg": "#EEF2F8", "accent": "#3D8BFF"}
 
 
 def finder_parts(x, y, s):
