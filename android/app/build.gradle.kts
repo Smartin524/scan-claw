@@ -48,8 +48,3 @@ kotlin {
 flutter {
     source = "../.."
 }
-
-dependencies {
-    // ScreenScanService decodes screen captures before opening the scanner UI.
-    implementation("com.huawei.hms:scanplus:2.15.0.301")
-}

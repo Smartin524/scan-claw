@@ -107,7 +107,6 @@ class MultiCodeOverlay extends StatelessWidget {
     required this.captureSize,
     required this.onSelected,
     required this.onCancel,
-    this.cancelLabel = '重新扫描',
     super.key,
   });
 
@@ -115,7 +114,6 @@ class MultiCodeOverlay extends StatelessWidget {
   final Size captureSize;
   final ValueChanged<ScanTarget> onSelected;
   final VoidCallback onCancel;
-  final String cancelLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -155,7 +153,6 @@ class MultiCodeOverlay extends StatelessWidget {
                     const SizedBox(height: 10),
                     _CancelButton(
                       key: const ValueKey<String>('rescan-button'),
-                      label: cancelLabel,
                       onPressed: onCancel,
                     ),
                   ],
@@ -357,13 +354,8 @@ class _TargetLabel extends StatelessWidget {
 }
 
 class _CancelButton extends StatelessWidget {
-  const _CancelButton({
-    required this.label,
-    required this.onPressed,
-    super.key,
-  });
+  const _CancelButton({required this.onPressed, super.key});
 
-  final String label;
   final VoidCallback onPressed;
 
   @override
@@ -377,7 +369,7 @@ class _CancelButton extends StatelessWidget {
         shape: const StadiumBorder(),
       ),
       icon: const Icon(Icons.close_rounded, size: 18),
-      label: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+      label: const Text('重新扫描', style: TextStyle(fontWeight: FontWeight.w700)),
     );
   }
 }

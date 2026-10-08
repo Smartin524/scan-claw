@@ -46,30 +46,6 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
-        <service
-            android:name=".ScreenScanService"
-            android:enabled="@bool/screen_scan_enabled"
-            android:exported="true"
-            android:label="@string/screen_scan_service_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/screen_scan_service" />
-        </service>
-        <service
-            android:name=".ScreenScanTileService"
-            android:enabled="@bool/screen_scan_enabled"
-            android:exported="true"
-            android:icon="@drawable/ic_screen_scan_tile"
-            android:label="@string/screen_scan_label"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

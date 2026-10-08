@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- AccessibilityService.takeScreenshot was added in Android 11 (API 30). -->
-    <bool name="screen_scan_enabled">true</bool>
-</resources>

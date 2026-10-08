@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Only screenshots are needed; no window content or events are read. -->
-<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityFeedbackType="feedbackGeneric"
-    android:canRetrieveWindowContent="false"
-    android:canTakeScreenshot="true"
-    android:description="@string/screen_scan_accessibility_description"
-    android:notificationTimeout="0" />

@@ -13,13 +13,13 @@ import java.io.File
 
 class MainActivity : FlutterActivity() {
     private var sharedImageChannel: MethodChannel? = null
-    private var pendingSharedImage: Map<String, Any>? = null
+    private var pendingSharedImagePath: String? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
         clearAbandonedSharedImages()
-        pendingSharedImage = sharedImageMessage(intent)
+        pendingSharedImagePath = importSharedImage(intent)
         sharedImageChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             SHARED_IMAGE_CHANNEL,
@@ -27,8 +27,8 @@ class MainActivity : FlutterActivity() {
             channel.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "takeInitialSharedImage" -> {
-                        result.success(pendingSharedImage)
-                        pendingSharedImage = null
+                        result.success(pendingSharedImagePath)
+                        pendingSharedImagePath = null
                     }
                     "releaseSharedImage" -> {
                         val path = call.argument<String>("path")
@@ -101,28 +101,16 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
 
-        val message = sharedImageMessage(intent) ?: return
+        val importedPath = importSharedImage(intent) ?: return
         val channel = sharedImageChannel
         if (channel == null) {
-            pendingSharedImage = message
+            pendingSharedImagePath = importedPath
         } else {
-            channel.invokeMethod("sharedImage", message)
+            channel.invokeMethod("sharedImage", importedPath)
         }
-    }
-
-    /// Imports a shared image or screen capture and describes it for the Dart side.
-    private fun sharedImageMessage(intent: Intent?): Map<String, Any>? {
-        val path = importSharedImage(intent) ?: return null
-        return mapOf(
-            "path" to path,
-            "fromScreen" to (intent?.action == ScreenScanService.ACTION_SCAN_SCREEN),
-        )
     }
 
     private fun importSharedImage(intent: Intent?): String? {
-        if (intent?.action == ScreenScanService.ACTION_SCAN_SCREEN) {
-            return importScreenCapture(intent)
-        }
         if (intent?.action != Intent.ACTION_SEND || intent.type?.startsWith("image/") != true) {
             return null
         }
@@ -149,22 +137,6 @@ class MainActivity : FlutterActivity() {
             destination.delete()
             null
         }
-    }
-
-    /// Moves a capture from [ScreenScanService] into the shared image directory, so the
-    /// regular shared-image flow scans it and deletes it afterwards. Only files inside the
-    /// app's own capture directory are accepted.
-    private fun importScreenCapture(intent: Intent): String? {
-        val path = intent.getStringExtra(ScreenScanService.EXTRA_IMAGE_PATH) ?: return null
-        val capture = File(path)
-        val captureDirectory = File(cacheDir, ScreenScanService.CAPTURE_DIRECTORY)
-        if (capture.parentFile?.canonicalFile != captureDirectory.canonicalFile || !capture.isFile) {
-            return null
-        }
-
-        val sharedImagesDirectory = File(cacheDir, SHARED_IMAGES_DIRECTORY).apply { mkdirs() }
-        val destination = File(sharedImagesDirectory, capture.name)
-        return if (capture.renameTo(destination)) destination.absolutePath else null
     }
 
     @Suppress("DEPRECATION")

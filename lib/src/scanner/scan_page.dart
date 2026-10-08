@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -26,9 +25,7 @@ class ScanPage extends StatefulWidget {
 class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   static const Duration _scanDecisionDelay = Duration(milliseconds: 500);
 
-  // Started manually, so a screen capture can be shown without the camera.
   final MobileScannerController _controller = MobileScannerController(
-    autoStart: false,
     cameraResolution: const Size(1920, 1080),
     detectionSpeed: DetectionSpeed.noDuplicates,
     facing: CameraFacing.back,
@@ -49,9 +46,6 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   bool _launchingExternalApp = false;
   bool _pickingGalleryImage = false;
   bool _torchEnabled = false;
-
-  /// Showing a screen capture from the "扫屏幕" tile instead of the camera.
-  bool _screenScanMode = false;
   CameraLensType _selectedLens = CameraLensType.any;
   Set<CameraLensType> _supportedLenses = const <CameraLensType>{};
   List<DetectedCodeTarget>? _pendingTargets;
@@ -77,13 +71,9 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   }
 
   Future<void> _consumeInitialSharedImage() async {
-    final image = await _sharedImageReceiver.takeInitialImage();
-    if (!mounted) return;
-
-    if (image != null) {
-      await _scanSharedImage(image);
-    } else {
-      await _resumeCamera();
+    final path = await _sharedImageReceiver.takeInitialImage();
+    if (path != null && mounted) {
+      await _scanSharedImage(path);
     }
   }
 
@@ -275,10 +265,6 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
       _launchingExternalApp = false;
       await Clipboard.setData(ClipboardData(text: value));
       if (!mounted) return;
-      if (_screenScanMode) {
-        await _finishScreenScan('无法打开目标应用，已复制扫码内容');
-        return;
-      }
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('无法打开目标应用，已复制扫码内容')));
@@ -311,10 +297,6 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
 
   Future<void> _resetAndResumeScanning() async {
     if (!mounted) return;
-    if (_screenScanMode) {
-      await _finishScreenScan();
-      return;
-    }
 
     _handlingResult = false;
     setState(() {
@@ -336,10 +318,6 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
 
   Future<void> _dismissPendingTargets() async {
     if (_pendingTargets == null) return;
-    if (_screenScanMode) {
-      await _finishScreenScan();
-      return;
-    }
 
     _handlingResult = false;
     setState(() {
@@ -419,8 +397,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     await _analyzeImage(image.path);
   }
 
-  Future<void> _scanSharedImage(SharedImage image) async {
-    final path = image.path;
+  Future<void> _scanSharedImage(String path) async {
     if (!mounted) {
       await _sharedImageReceiver.release(path);
       return;
@@ -437,7 +414,6 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     }
 
     _handlingResult = true;
-    _screenScanMode = image.fromScreen;
     _clearDetectionBuffer();
     try {
       await _controller.stop();
@@ -446,82 +422,10 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     }
 
     try {
-      if (image.fromScreen) {
-        await _scanScreenCapture(path);
-      } else {
-        await _analyzeImage(path);
-      }
+      await _analyzeImage(path);
     } finally {
       await _sharedImageReceiver.release(path);
     }
-  }
-
-  /// Shows the captured screen frozen, marks the detected codes on it and
-  /// opens the result, the same way a camera scan does.
-  Future<void> _scanScreenCapture(String path) async {
-    Uint8List? bytes;
-    var captureSize = Size.zero;
-    BarcodeCapture? capture;
-    try {
-      bytes = await File(path).readAsBytes();
-      final image = await decodeImageFromList(bytes);
-      captureSize = Size(image.width.toDouble(), image.height.toDouble());
-      image.dispose();
-      capture = await _controller.analyzeImage(
-        path,
-        formats: const <BarcodeFormat>[BarcodeFormat.qrCode],
-      );
-    } on Exception {
-      // Handled below as a capture without a readable QR code.
-    }
-    if (!mounted) return;
-
-    final targets = <DetectedCodeTarget>[];
-    final seenValues = <String>{};
-    for (final barcode in capture?.barcodes ?? const <Barcode>[]) {
-      final value = barcode.rawValue?.trim();
-      if (value != null && value.isNotEmpty && seenValues.add(value)) {
-        targets.add(
-          DetectedCodeTarget(
-            target: resolveScanTarget(value),
-            corners: barcode.corners,
-          ),
-        );
-      }
-    }
-
-    setState(() {
-      _frozenImage = bytes;
-      _frozenCaptureSize = captureSize;
-    });
-
-    if (targets.isEmpty) {
-      await _finishScreenScan('屏幕上没有识别到二维码');
-      return;
-    }
-
-    if (targets.length == 1) {
-      setState(() => _confirmationTarget = targets.single);
-      await Future<void>.delayed(ScanConfirmationDot.animationDuration);
-      if (!mounted) return;
-
-      _handlingResult = false;
-      setState(() => _confirmationTarget = null);
-      await _openValue(targets.single.target.rawValue);
-      return;
-    }
-
-    HapticFeedback.mediumImpact();
-    setState(() => _pendingTargets = targets.take(4).toList(growable: false));
-  }
-
-  /// Leaves a screen scan and returns the user to the app they were in.
-  Future<void> _finishScreenScan([String? message]) async {
-    if (message != null) {
-      _showMessage(message);
-      await Future<void>.delayed(const Duration(milliseconds: 1500));
-    }
-    await AppTaskController.finish();
   }
 
   Future<void> _analyzeImage(String path) async {
@@ -628,15 +532,8 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
                 captureSize: _frozenCaptureSize,
                 onSelected: _openPendingTarget,
                 onCancel: _dismissPendingTargets,
-                cancelLabel: _screenScanMode ? '取消' : '重新扫描',
               )
-            else if (_screenScanMode) ...<Widget>[
-              if (_confirmationTarget case final confirmationTarget?)
-                ScanConfirmationDot(
-                  target: confirmationTarget,
-                  captureSize: _frozenCaptureSize,
-                ),
-            ] else ...<Widget>[
+            else ...<Widget>[
               const _ScannerShade(),
               if (_confirmationTarget == null &&
                   _frozenImage == null &&
