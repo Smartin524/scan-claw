@@ -60,6 +60,15 @@ void main() {
       expect(target.destination, ScanDestination.wechat);
     });
 
+    test('opens official account articles in Chrome', () {
+      for (final link in <String>[
+        'https://mp.weixin.qq.com/s/AbCdEf',
+        'https://mp.weixin.qq.com/s?__biz=MzA&mid=1',
+      ]) {
+        expect(resolveScanTarget(link).destination, ScanDestination.chrome);
+      }
+    });
+
     test('routes Mini Program URL Links to WeChat', () {
       final target = resolveScanTarget('https://wxaurl.cn/example');
 

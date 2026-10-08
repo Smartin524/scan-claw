@@ -49,7 +49,7 @@ ScanTarget resolveScanTarget(String rawValue) {
 
   final parsed = Uri.tryParse(value);
 
-  if (parsed != null && _isWechatTarget(parsed)) {
+  if (parsed != null && _isWechatTarget(parsed) && !_isWechatArticle(parsed)) {
     return ScanTarget(
       rawValue: value,
       uri: parsed,
@@ -112,6 +112,11 @@ bool _isWechatTarget(Uri uri) {
       host.endsWith('.wx.tenpay.com') ||
       host == 'payapp.weixin.qq.com';
 }
+
+/// Official account articles read fine in a browser, so they skip WeChat Scan.
+bool _isWechatArticle(Uri uri) =>
+    uri.host.toLowerCase() == 'mp.weixin.qq.com' &&
+    (uri.path == '/s' || uri.path.startsWith('/s/'));
 
 bool _isAlipayTarget(Uri uri) {
   final scheme = uri.scheme.toLowerCase();
