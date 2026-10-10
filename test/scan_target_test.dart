@@ -80,6 +80,20 @@ void main() {
 
       expect(target.destination, ScanDestination.alipay);
     });
+
+    test('routes every Alipay host to Alipay instead of Chrome', () {
+      for (final link in <String>[
+        'https://ur.alipay.com/abc',
+        'https://ds.alipay.com/?scheme=alipays%3A%2F%2Fx',
+        'https://render.alipay.com/p/s/i',
+      ]) {
+        expect(resolveScanTarget(link).destination, ScanDestination.alipay);
+      }
+      expect(
+        resolveScanTarget('https://notalipay.com/x').destination,
+        ScanDestination.chrome,
+      );
+    });
   });
 
   group('buildAlipayRoute', () {

@@ -121,10 +121,11 @@ bool _isWechatArticle(Uri uri) =>
 bool _isAlipayTarget(Uri uri) {
   final scheme = uri.scheme.toLowerCase();
   final host = uri.host.toLowerCase();
+  // Any Alipay host (qr., ur., ds., render., ...) goes straight to Alipay;
+  // in Chrome these pages would only ask to open Alipay first.
   return scheme == 'alipays' ||
-      host == 'qr.alipay.com' ||
-      host.endsWith('.qr.alipay.com') ||
-      host == 'render.alipay.com';
+      host == 'alipay.com' ||
+      host.endsWith('.alipay.com');
 }
 
 bool _looksLikeDomain(String value) {
