@@ -48,6 +48,18 @@ void main() {
       }
     });
 
+    test('routes authenticator setup codes to an authenticator', () {
+      for (final code in <String>[
+        'otpauth://totp/Example:me@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example',
+        'otpauth-migration://offline?data=CjEKCkhlbGxvId6tvu8',
+        'phonefactor://activate_account?code=123456789&url=https://example.com',
+      ]) {
+        final target = resolveScanTarget(code);
+        expect(target.destination, ScanDestination.authenticator);
+        expect(target.uri.toString(), code);
+      }
+    });
+
     test('keeps text that only resembles a payment code', () {
       expect(
         resolveScanTarget('000201 not a payment').destination,

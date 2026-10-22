@@ -423,5 +423,6 @@ Color _destinationColor(ScanDestination destination) => switch (destination) {
   ScanDestination.alipay => const Color(0xFF2C86FF),
   ScanDestination.chrome => AppColors.brand,
   ScanDestination.wifi => const Color(0xFF7C5CFF),
+  ScanDestination.authenticator => const Color(0xFF0FA968),
   ScanDestination.text => const Color(0xFF8E8E93),
 };

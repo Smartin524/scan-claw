@@ -246,7 +246,8 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     _handlingResult = true;
     HapticFeedback.mediumImpact();
     await _controller.stop();
-    await _recordScan(value);
+    // Authenticator codes contain account secrets; keep them out of history.
+    if (!isAuthenticatorPayload(value)) await _recordScan(value);
     if (!mounted) return;
 
     if (resolveScanTarget(value).destination == ScanDestination.text) {
@@ -263,11 +264,18 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
 
     if (outcome == LaunchOutcome.failed) {
       _launchingExternalApp = false;
-      await Clipboard.setData(ClipboardData(text: value));
+      final secret = isAuthenticatorPayload(value);
+      if (!secret) await Clipboard.setData(ClipboardData(text: value));
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('无法打开目标应用，已复制扫码内容')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            secret
+                ? '未找到验证器 App，请先安装 Microsoft Authenticator 等'
+                : '无法打开目标应用，已复制扫码内容',
+          ),
+        ),
+      );
       await _resetAndResumeScanning();
       return;
     }

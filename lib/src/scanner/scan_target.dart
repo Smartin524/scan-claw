@@ -1,6 +1,6 @@
 import 'wifi_payload.dart';
 
-enum ScanDestination { chrome, wechat, alipay, wifi, text }
+enum ScanDestination { chrome, wechat, alipay, wifi, authenticator, text }
 
 class ScanTarget {
   const ScanTarget({
@@ -18,11 +18,13 @@ class ScanTarget {
     ScanDestination.wechat => '微信',
     ScanDestination.alipay => '支付宝',
     ScanDestination.wifi => 'Wi-Fi',
+    ScanDestination.authenticator => '验证器',
     ScanDestination.text => '文本',
   };
 
   String get actionLabel => switch (destination) {
     ScanDestination.wifi => '连接 Wi-Fi',
+    ScanDestination.authenticator => '添加到验证器',
     ScanDestination.text => '查看文本',
     _ => '用$destinationLabel打开',
   };
@@ -45,6 +47,14 @@ ScanTarget resolveScanTarget(String rawValue) {
       rawValue: value,
       uri: searchUri,
       destination: ScanDestination.wifi,
+    );
+  }
+
+  if (isAuthenticatorPayload(value)) {
+    return ScanTarget(
+      rawValue: value,
+      uri: Uri.parse(value),
+      destination: ScanDestination.authenticator,
     );
   }
 
@@ -99,6 +109,15 @@ ScanTarget resolveScanTarget(String rawValue) {
     uri: searchUri,
     destination: ScanDestination.text,
   );
+}
+
+/// Two-factor account setup codes. They carry a secret, so they are handed only
+/// to an installed authenticator app and never stored, copied or searched.
+bool isAuthenticatorPayload(String value) {
+  final scheme = Uri.tryParse(value)?.scheme.toLowerCase();
+  return scheme == 'otpauth' || // TOTP/HOTP, used by most services
+      scheme == 'otpauth-migration' || // Google Authenticator export
+      scheme == 'phonefactor'; // Microsoft work or school accounts
 }
 
 /// EMVCo merchant-presented codes (DuitNow, SGQR/PayNow, UnionPay, ...) open

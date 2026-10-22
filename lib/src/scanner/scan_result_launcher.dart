@@ -7,7 +7,15 @@ import 'package:url_launcher/url_launcher.dart';
 import 'scan_target.dart';
 import 'wifi_payload.dart';
 
-enum LaunchOutcome { chrome, externalBrowser, wechat, alipay, wifi, failed }
+enum LaunchOutcome {
+  chrome,
+  externalBrowser,
+  wechat,
+  alipay,
+  wifi,
+  authenticator,
+  failed,
+}
 
 class ScanResultLauncher {
   const ScanResultLauncher();
@@ -23,6 +31,10 @@ class ScanResultLauncher {
     // Never hand Wi-Fi credentials to the web search fallback.
     if (target.destination == ScanDestination.wifi) {
       return await _connectWifi(target.rawValue) ?? LaunchOutcome.failed;
+    }
+    // Account secrets go only to an authenticator app, never to web search.
+    if (target.destination == ScanDestination.authenticator) {
+      return await _openAuthenticator(target.uri) ?? LaunchOutcome.failed;
     }
 
     if (Platform.isAndroid) {
@@ -55,7 +67,8 @@ class ScanResultLauncher {
         target.uri,
         LaunchOutcome.chrome,
       ),
-      ScanDestination.wifi => throw StateError('Wi-Fi is handled by open'),
+      ScanDestination.wifi || ScanDestination.authenticator =>
+        throw StateError('${target.destination} is handled by open'),
     };
 
     try {
@@ -81,6 +94,20 @@ class ScanResultLauncher {
         },
       ).launch();
       return LaunchOutcome.wechat;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  /// Lets Android pick the installed authenticator registered for the scheme,
+  /// as the system camera does.
+  Future<LaunchOutcome?> _openAuthenticator(Uri uri) async {
+    try {
+      await AndroidIntent(
+        action: 'android.intent.action.VIEW',
+        data: uri.toString(),
+      ).launch();
+      return LaunchOutcome.authenticator;
     } on PlatformException {
       return null;
     }
