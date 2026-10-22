@@ -33,10 +33,26 @@ void main() {
       expect(target.destination, ScanDestination.text);
     });
 
-    test('routes EMVCo payment codes to Alipay', () {
-      final target = resolveScanTarget('00020101021126...');
+    test('routes Southeast Asian payment codes to Alipay', () {
+      for (final code in <String>[
+        // DuitNow with an amount and no spaces, which also looks like a domain.
+        '00020201021226500016A000000615000101068900000216TEST5204581253034585405'
+            '39.855802MY5904TEST6002MY6304ABCD',
+        // SGQR / PayNow style payload format indicator 01.
+        '00020101021126380009SG.PAYNOW010120213T00000000A5303702'
+            '5802SG5904TEST6009SINGAPORE63041D89',
+        'NETSQPAY023029744###1110101079600251893BC46F860000000730000TESTB445',
+        'https://qr.tngdigital.com.my/a/TEST',
+      ]) {
+        expect(resolveScanTarget(code).destination, ScanDestination.alipay);
+      }
+    });
 
-      expect(target.destination, ScanDestination.alipay);
+    test('keeps text that only resembles a payment code', () {
+      expect(
+        resolveScanTarget('000201 not a payment').destination,
+        ScanDestination.text,
+      );
     });
 
     test('routes Wi-Fi credentials to Wi-Fi', () {

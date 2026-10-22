@@ -31,8 +31,9 @@ class ScanTarget {
 /// Resolves a QR payload to a deliberately small set of trusted destinations.
 ///
 /// WeChat and Alipay payment links are routed to their own apps. Ordinary web
-/// links stay in Chrome. Wi-Fi credentials are offered to the system, generic
-/// EMVCo payment codes go to Alipay, and any other text is shown in the app.
+/// links stay in Chrome. Wi-Fi credentials are offered to the system, Southeast
+/// Asian merchant codes (DuitNow, SGQR/PayNow, NETS, Touch 'n Go) go to Alipay
+/// for Alipay+ payment, and any other text is shown in the app.
 ScanTarget resolveScanTarget(String rawValue) {
   final value = rawValue.trim();
   final searchUri = Uri.https('www.google.com', '/search', <String, String>{
@@ -44,6 +45,16 @@ ScanTarget resolveScanTarget(String rawValue) {
       rawValue: value,
       uri: searchUri,
       destination: ScanDestination.wifi,
+    );
+  }
+
+  // Checked before URLs and domains: amounts such as "39.85" can make a payment
+  // payload look like a domain name.
+  if (_isPaymentPayload(value)) {
+    return ScanTarget(
+      rawValue: value,
+      uri: searchUri,
+      destination: ScanDestination.alipay,
     );
   }
 
@@ -86,16 +97,16 @@ ScanTarget resolveScanTarget(String rawValue) {
   return ScanTarget(
     rawValue: value,
     uri: searchUri,
-    destination:
-        _isEmvPaymentCode(value)
-            ? ScanDestination.alipay
-            : ScanDestination.text,
+    destination: ScanDestination.text,
   );
 }
 
-/// EMVCo merchant-presented payment codes (UnionPay and others) start with the
-/// payload format indicator `000201`.
-bool _isEmvPaymentCode(String value) => value.startsWith('000201');
+/// EMVCo merchant-presented codes (DuitNow, SGQR/PayNow, UnionPay, ...) open
+/// with the payload format indicator tag `00` and close with the `63` CRC tag.
+final RegExp _emvPayload = RegExp(r'^0002\d{2}.*6304[0-9A-Fa-f]{4}$');
+
+bool _isPaymentPayload(String value) =>
+    _emvPayload.hasMatch(value) || value.startsWith('NETSQPAY');
 
 bool _isWechatTarget(Uri uri) {
   final scheme = uri.scheme.toLowerCase();
@@ -125,7 +136,9 @@ bool _isAlipayTarget(Uri uri) {
   // in Chrome these pages would only ask to open Alipay first.
   return scheme == 'alipays' ||
       host == 'alipay.com' ||
-      host.endsWith('.alipay.com');
+      host.endsWith('.alipay.com') ||
+      // Touch 'n Go merchant codes are payable with Alipay+.
+      host == 'qr.tngdigital.com.my';
 }
 
 bool _looksLikeDomain(String value) {
