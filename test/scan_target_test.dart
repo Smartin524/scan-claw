@@ -60,6 +60,15 @@ void main() {
       }
     });
 
+    test('routes passkey sign-in codes to the passkey service', () {
+      for (final code in <String>['FIDO:/6538686614156099855', 'fido:/123']) {
+        final target = resolveScanTarget(code);
+        expect(target.destination, ScanDestination.passkey);
+        expect(target.rawValue, code);
+        expect(isSecretPayload(code), isTrue);
+      }
+    });
+
     test('keeps text that only resembles a payment code', () {
       expect(
         resolveScanTarget('000201 not a payment').destination,

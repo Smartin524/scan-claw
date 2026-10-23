@@ -1,6 +1,14 @@
 import 'wifi_payload.dart';
 
-enum ScanDestination { chrome, wechat, alipay, wifi, authenticator, text }
+enum ScanDestination {
+  chrome,
+  wechat,
+  alipay,
+  wifi,
+  authenticator,
+  passkey,
+  text,
+}
 
 class ScanTarget {
   const ScanTarget({
@@ -19,12 +27,14 @@ class ScanTarget {
     ScanDestination.alipay => '支付宝',
     ScanDestination.wifi => 'Wi-Fi',
     ScanDestination.authenticator => '验证器',
+    ScanDestination.passkey => '通行密钥',
     ScanDestination.text => '文本',
   };
 
   String get actionLabel => switch (destination) {
     ScanDestination.wifi => '连接 Wi-Fi',
     ScanDestination.authenticator => '添加到验证器',
+    ScanDestination.passkey => '用通行密钥登录',
     ScanDestination.text => '查看文本',
     _ => '用$destinationLabel打开',
   };
@@ -47,6 +57,14 @@ ScanTarget resolveScanTarget(String rawValue) {
       rawValue: value,
       uri: searchUri,
       destination: ScanDestination.wifi,
+    );
+  }
+
+  if (isPasskeyPayload(value)) {
+    return ScanTarget(
+      rawValue: value,
+      uri: searchUri,
+      destination: ScanDestination.passkey,
     );
   }
 
@@ -110,6 +128,14 @@ ScanTarget resolveScanTarget(String rawValue) {
     destination: ScanDestination.text,
   );
 }
+
+/// Codes that carry secrets: never stored in history, copied or searched.
+bool isSecretPayload(String value) =>
+    isAuthenticatorPayload(value) || isPasskeyPayload(value);
+
+/// Cross-device passkey sign-in codes (FIDO hybrid transport) shown by desktop
+/// browsers. QR alphanumeric mode uppercases the scheme, so match either case.
+bool isPasskeyPayload(String value) => value.toUpperCase().startsWith('FIDO:/');
 
 /// Two-factor account setup codes. They carry a secret, so they are handed only
 /// to an installed authenticator app and never stored, copied or searched.

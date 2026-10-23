@@ -14,6 +14,7 @@ enum LaunchOutcome {
   alipay,
   wifi,
   authenticator,
+  passkey,
   failed,
 }
 
@@ -32,9 +33,10 @@ class ScanResultLauncher {
     if (target.destination == ScanDestination.wifi) {
       return await _connectWifi(target.rawValue) ?? LaunchOutcome.failed;
     }
-    // Account secrets go only to an authenticator app, never to web search.
-    if (target.destination == ScanDestination.authenticator) {
-      return await _openAuthenticator(target.uri) ?? LaunchOutcome.failed;
+    // Secrets go only to the app registered for them, never to web search.
+    if (target.destination == ScanDestination.authenticator ||
+        target.destination == ScanDestination.passkey) {
+      return await _openSecretHandler(target.rawValue) ?? LaunchOutcome.failed;
     }
 
     if (Platform.isAndroid) {
@@ -67,7 +69,9 @@ class ScanResultLauncher {
         target.uri,
         LaunchOutcome.chrome,
       ),
-      ScanDestination.wifi || ScanDestination.authenticator =>
+      ScanDestination.wifi ||
+      ScanDestination.authenticator ||
+      ScanDestination.passkey =>
         throw StateError('${target.destination} is handled by open'),
     };
 
@@ -99,15 +103,18 @@ class ScanResultLauncher {
     }
   }
 
-  /// Lets Android pick the installed authenticator registered for the scheme,
-  /// as the system camera does.
-  Future<LaunchOutcome?> _openAuthenticator(Uri uri) async {
+  /// Lets Android pick the authenticator or passkey service registered for the
+  /// scheme, as the system camera does. The raw value is passed unchanged
+  /// because scheme matching is case-sensitive (passkey codes use "FIDO:").
+  Future<LaunchOutcome?> _openSecretHandler(String data) async {
     try {
       await AndroidIntent(
         action: 'android.intent.action.VIEW',
-        data: uri.toString(),
+        data: data,
       ).launch();
-      return LaunchOutcome.authenticator;
+      return isPasskeyPayload(data)
+          ? LaunchOutcome.passkey
+          : LaunchOutcome.authenticator;
     } on PlatformException {
       return null;
     }
