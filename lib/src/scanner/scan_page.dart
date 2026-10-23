@@ -8,6 +8,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../platform/app_task_controller.dart';
 import '../theme/app_colors.dart';
+import 'code_details.dart';
 import 'multi_code_overlay.dart';
 import 'scan_history.dart';
 import 'scan_history_page.dart';
@@ -29,7 +30,6 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     cameraResolution: const Size(1920, 1080),
     detectionSpeed: DetectionSpeed.noDuplicates,
     facing: CameraFacing.back,
-    formats: const <BarcodeFormat>[BarcodeFormat.qrCode],
     returnImage: true,
   );
   final ImagePicker _imagePicker = ImagePicker();
@@ -250,28 +250,41 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     if (!isSecretPayload(value)) await _recordScan(value);
     if (!mounted) return;
 
-    if (resolveScanTarget(value).destination == ScanDestination.text) {
-      await _showTextResult(value);
+    final target = resolveScanTarget(value);
+    if (target.opensSheet) {
+      await _showResultSheet(target);
     } else {
       await _launchValue(value);
     }
   }
 
-  Future<void> _launchValue(String value) async {
+  Future<void> _launchValue(String value) =>
+      _runExternal(() => _launcher.open(value), value);
+
+  /// Hands off to another app and closes the scanner; on failure explains why
+  /// and returns to scanning. [value] is copied unless it holds a secret.
+  Future<void> _runExternal(
+    Future<LaunchOutcome> Function() launch,
+    String value,
+  ) async {
     _launchingExternalApp = true;
-    final outcome = await _launcher.open(value);
+    final outcome = await launch();
     if (!mounted) return;
 
     if (outcome == LaunchOutcome.failed) {
       _launchingExternalApp = false;
       final secret = isSecretPayload(value);
-      if (!secret) await Clipboard.setData(ClipboardData(text: value));
+      if (!secret && value.isNotEmpty) {
+        await Clipboard.setData(ClipboardData(text: value));
+      }
       if (!mounted) return;
       final message =
           isPasskeyPayload(value)
               ? '未找到通行密钥服务，请确认已安装 Google Play 服务'
-              : secret
+              : isAuthenticatorPayload(value)
               ? '未找到验证器 App，请先安装 Microsoft Authenticator 等'
+              : secret || value.isEmpty
+              ? '无法打开目标应用'
               : '无法打开目标应用，已复制扫码内容';
       ScaffoldMessenger.of(
         context,
@@ -283,23 +296,105 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     await AppTaskController.finish();
   }
 
-  Future<void> _showTextResult(String value) async {
-    final action = await showModalBottomSheet<_TextAction>(
+  Future<void> _showResultSheet(ScanTarget target) async {
+    final value = target.rawValue;
+    Future<void> copy(String text, String message) async {
+      await Clipboard.setData(ClipboardData(text: text));
+      _showMessage(message);
+      await _resetAndResumeScanning();
+    }
+
+    Future<void> openWeb(Uri uri) =>
+        _runExternal(() => _launcher.openWeb(uri), uri.toString());
+    Future<void> search(ProductStore store) =>
+        _runExternal(() => _launcher.searchProduct(store, value), value);
+
+    final (
+      String title,
+      List<DetailRow> rows,
+      List<_SheetAction> actions,
+    ) = switch (target.destination) {
+      ScanDestination.product => (
+        '商品条码',
+        <DetailRow>[DetailRow('条码', value)],
+        <_SheetAction>[
+          _SheetAction('淘宝', () => search(ProductStore.taobao)),
+          _SheetAction('京东', () => search(ProductStore.jd)),
+          _SheetAction('谷歌', () => search(ProductStore.google)),
+        ],
+      ),
+      ScanDestination.boardingPass => (
+        '登机牌',
+        parseBoardingPass(value)!.rows,
+        <_SheetAction>[
+          _SheetAction(
+            '复制订座记录',
+            () => copy(parseBoardingPass(value)!.bookingReference, '已复制订座记录'),
+          ),
+        ],
+      ),
+      ScanDestination.invoice => (
+        parseInvoice(value)!.kind,
+        parseInvoice(value)!.rows,
+        <_SheetAction>[
+          _SheetAction(
+            '去查验',
+            () => openWeb(Uri.https('inv-veri.chinatax.gov.cn', '/')),
+          ),
+          _SheetAction(
+            '复制发票号码',
+            () => copy(parseInvoice(value)!.number, '已复制发票号码'),
+          ),
+        ],
+      ),
+      ScanDestination.esim => (
+        'eSIM 激活码',
+        parseEsim(value)!.rows,
+        <_SheetAction>[
+          _SheetAction(
+            '打开 SIM 设置',
+            () => _runExternal(_launcher.openSimSettings, ''),
+          ),
+          // The full LPA string is what "enter code manually" screens expect.
+          _SheetAction('复制激活码', () => copy(value, '已复制 eSIM 激活码')),
+        ],
+      ),
+      _ => (
+        '扫码内容',
+        const <DetailRow>[],
+        <_SheetAction>[
+          _SheetAction('用支付宝打开', () => _launchValue(value)),
+          if (looksLikeTrackingNumber(value))
+            _SheetAction(
+              '查快递',
+              () => openWeb(
+                Uri.https('m.kuaidi100.com', '/result.jsp', <String, String>{
+                  'nu': value,
+                }),
+              ),
+            ),
+          _SheetAction('复制', () => copy(value, '已复制扫码内容')),
+        ],
+      ),
+    };
+
+    final index = await showModalBottomSheet<int>(
       context: context,
       showDragHandle: true,
-      builder: (BuildContext context) => _TextResultSheet(text: value),
+      builder:
+          (BuildContext context) => _ResultSheet(
+            title: title,
+            rows: rows,
+            text: rows.isEmpty ? value : null,
+            actions: actions.map((action) => action.label).toList(),
+          ),
     );
     if (!mounted) return;
 
-    switch (action) {
-      case _TextAction.alipay:
-        await _launchValue(value);
-      case _TextAction.copy:
-        await Clipboard.setData(ClipboardData(text: value));
-        _showMessage('已复制扫码内容');
-        await _resetAndResumeScanning();
-      case null:
-        await _resetAndResumeScanning();
+    if (index == null) {
+      await _resetAndResumeScanning();
+    } else {
+      await actions[index].run();
     }
   }
 
@@ -439,10 +534,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   Future<void> _analyzeImage(String path) async {
     BarcodeCapture? capture;
     try {
-      capture = await _controller.analyzeImage(
-        path,
-        formats: const <BarcodeFormat>[BarcodeFormat.qrCode],
-      );
+      capture = await _controller.analyzeImage(path);
     } on MobileScannerBarcodeException {
       // Handled below as an image without a readable QR code.
     }
@@ -723,15 +815,31 @@ class _GalleryCodePicker extends StatelessWidget {
   }
 }
 
-enum _TextAction { copy, alipay }
+class _SheetAction {
+  const _SheetAction(this.label, this.run);
 
-class _TextResultSheet extends StatelessWidget {
-  const _TextResultSheet({required this.text});
+  final String label;
+  final Future<void> Function() run;
+}
 
-  final String text;
+/// Shows a code's details (or raw text) with up to three actions; pops with
+/// the index of the chosen action. The last action is the primary one.
+class _ResultSheet extends StatelessWidget {
+  const _ResultSheet({
+    required this.title,
+    required this.rows,
+    required this.text,
+    required this.actions,
+  });
+
+  final String title;
+  final List<DetailRow> rows;
+  final String? text;
+  final List<String> actions;
 
   @override
   Widget build(BuildContext context) {
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     return SafeArea(
       top: false,
       child: Padding(
@@ -740,36 +848,70 @@ class _TextResultSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            const Text(
-              '扫码内容',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            Text(
+              title,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 12),
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 280),
               child: SingleChildScrollView(
-                child: SelectableText(
-                  text,
-                  style: const TextStyle(height: 1.4),
-                ),
+                child:
+                    text != null
+                        ? SelectableText(
+                          text!,
+                          style: const TextStyle(height: 1.4),
+                        )
+                        : Column(
+                          children: <Widget>[
+                            for (final row in rows)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 4,
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    SizedBox(
+                                      width: 96,
+                                      child: Text(
+                                        row.label,
+                                        style: TextStyle(color: muted),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: SelectableText(
+                                        row.value,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
               ),
             ),
             const SizedBox(height: 16),
             Row(
               children: <Widget>[
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(context, _TextAction.alipay),
-                    child: const Text('用支付宝打开'),
+                for (final (index, label) in actions.indexed) ...<Widget>[
+                  if (index > 0) const SizedBox(width: 12),
+                  Expanded(
+                    child:
+                        index == actions.length - 1
+                            ? FilledButton(
+                              onPressed: () => Navigator.pop(context, index),
+                              child: Text(label),
+                            )
+                            : OutlinedButton(
+                              onPressed: () => Navigator.pop(context, index),
+                              child: Text(label),
+                            ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: () => Navigator.pop(context, _TextAction.copy),
-                    child: const Text('复制'),
-                  ),
-                ),
+                ],
               ],
             ),
           ],

@@ -421,9 +421,21 @@ class _MultiCodeHint extends StatelessWidget {
 Color _destinationColor(ScanDestination destination) => switch (destination) {
   ScanDestination.wechat => const Color(0xFF24C267),
   ScanDestination.alipay => const Color(0xFF2C86FF),
-  ScanDestination.chrome => AppColors.brand,
+  ScanDestination.web => AppColors.brand,
   ScanDestination.wifi => const Color(0xFF7C5CFF),
   ScanDestination.authenticator ||
   ScanDestination.passkey => const Color(0xFF0FA968),
+  // Handed to a system app.
+  ScanDestination.esim ||
+  ScanDestination.contact ||
+  ScanDestination.event ||
+  ScanDestination.phone ||
+  ScanDestination.sms ||
+  ScanDestination.email ||
+  ScanDestination.map => const Color(0xFF0A9DB8),
+  // Shown as details in the app.
+  ScanDestination.product ||
+  ScanDestination.boardingPass ||
+  ScanDestination.invoice => const Color(0xFFFF9500),
   ScanDestination.text => const Color(0xFF8E8E93),
 };

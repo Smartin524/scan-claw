@@ -8,14 +8,14 @@ void main() {
       final target = resolveScanTarget('https://example.com/a?b=1');
 
       expect(target.uri.toString(), 'https://example.com/a?b=1');
-      expect(target.destination, ScanDestination.chrome);
+      expect(target.destination, ScanDestination.web);
     });
 
     test('adds HTTPS to domain-like values', () {
       final target = resolveScanTarget('example.com/path');
 
       expect(target.uri.toString(), 'https://example.com/path');
-      expect(target.destination, ScanDestination.chrome);
+      expect(target.destination, ScanDestination.web);
     });
 
     test('shows plain text in the app', () {
@@ -69,6 +69,43 @@ void main() {
       }
     });
 
+    test('routes structured codes to their handlers', () {
+      final cases = <String, ScanDestination>{
+        r'LPA:1$smdp.example.com$ABC': ScanDestination.esim,
+        'BEGIN:VCARD\nFN:John\nTEL:123\nEND:VCARD': ScanDestination.contact,
+        'BEGIN:VEVENT\nDTSTART:20261225\nEND:VEVENT': ScanDestination.event,
+        'tel:+6512345678': ScanDestination.phone,
+        'SMSTO:+6512345678:hi': ScanDestination.sms,
+        'mailto:hi@example.com': ScanDestination.email,
+        'geo:1.28,103.86': ScanDestination.map,
+        '4006381333931': ScanDestination.product,
+        'M1DESMARAIS/LUC       EABC123 YULFRAAC 0834 326J001A0025 100':
+            ScanDestination.boardingPass,
+        '01,10,033001900111,12345678,100.00,20231201,1234,AB':
+            ScanDestination.invoice,
+        'SF1234567890123': ScanDestination.text,
+      };
+      cases.forEach((code, destination) {
+        expect(resolveScanTarget(code).destination, destination, reason: code);
+      });
+      expect(resolveScanTarget('4006381333931').opensSheet, isTrue);
+      expect(resolveScanTarget('tel:123').opensSheet, isFalse);
+    });
+
+    test('routes Alipay+ wallet and UnionPay codes to Alipay', () {
+      for (final link in <String>[
+        'https://qr.paypay.ne.jp/abc',
+        'https://qr.kakaopay.com/abc',
+        'https://qr.95516.com/00010000/abc',
+      ]) {
+        expect(resolveScanTarget(link).destination, ScanDestination.alipay);
+      }
+    });
+
+    test('keeps eSIM codes out of history', () {
+      expect(isSecretPayload(r'LPA:1$smdp.example.com$ABC'), isTrue);
+    });
+
     test('keeps text that only resembles a payment code', () {
       expect(
         resolveScanTarget('000201 not a payment').destination,
@@ -102,7 +139,7 @@ void main() {
         'https://mp.weixin.qq.com/s/AbCdEf',
         'https://mp.weixin.qq.com/s?__biz=MzA&mid=1',
       ]) {
-        expect(resolveScanTarget(link).destination, ScanDestination.chrome);
+        expect(resolveScanTarget(link).destination, ScanDestination.web);
       }
     });
 
@@ -128,7 +165,7 @@ void main() {
       }
       expect(
         resolveScanTarget('https://notalipay.com/x').destination,
-        ScanDestination.chrome,
+        ScanDestination.web,
       );
     });
   });

@@ -1,12 +1,23 @@
+import 'code_details.dart';
 import 'wifi_payload.dart';
 
 enum ScanDestination {
-  chrome,
+  web,
   wechat,
   alipay,
   wifi,
   authenticator,
   passkey,
+  esim,
+  contact,
+  event,
+  phone,
+  sms,
+  email,
+  map,
+  product,
+  boardingPass,
+  invoice,
   text,
 }
 
@@ -22,116 +33,123 @@ class ScanTarget {
   final ScanDestination destination;
 
   String get destinationLabel => switch (destination) {
-    ScanDestination.chrome => 'Chrome',
+    ScanDestination.web => '网页',
     ScanDestination.wechat => '微信',
     ScanDestination.alipay => '支付宝',
     ScanDestination.wifi => 'Wi-Fi',
     ScanDestination.authenticator => '验证器',
     ScanDestination.passkey => '通行密钥',
+    ScanDestination.esim => 'eSIM',
+    ScanDestination.contact => '联系人',
+    ScanDestination.event => '日程',
+    ScanDestination.phone => '电话',
+    ScanDestination.sms => '短信',
+    ScanDestination.email => '邮件',
+    ScanDestination.map => '地图',
+    ScanDestination.product => '商品',
+    ScanDestination.boardingPass => '登机牌',
+    ScanDestination.invoice => '发票',
     ScanDestination.text => '文本',
   };
 
   String get actionLabel => switch (destination) {
+    ScanDestination.web => '打开链接',
     ScanDestination.wifi => '连接 Wi-Fi',
     ScanDestination.authenticator => '添加到验证器',
     ScanDestination.passkey => '用通行密钥登录',
+    ScanDestination.esim => '添加 eSIM',
+    ScanDestination.contact => '添加联系人',
+    ScanDestination.event => '添加日程',
+    ScanDestination.phone => '拨打电话',
+    ScanDestination.sms => '发短信',
+    ScanDestination.email => '写邮件',
+    ScanDestination.map => '在地图中查看',
+    ScanDestination.product => '搜索商品',
+    ScanDestination.boardingPass => '查看登机牌',
+    ScanDestination.invoice => '查看发票',
     ScanDestination.text => '查看文本',
     _ => '用$destinationLabel打开',
   };
+
+  /// Shown in an in-app sheet instead of being handed to another app.
+  bool get opensSheet => const <ScanDestination>{
+    ScanDestination.text,
+    ScanDestination.product,
+    ScanDestination.boardingPass,
+    ScanDestination.invoice,
+    ScanDestination.esim,
+  }.contains(destination);
 }
 
-/// Resolves a QR payload to a deliberately small set of trusted destinations.
+/// Resolves a code payload to a deliberately small set of trusted destinations.
 ///
-/// WeChat and Alipay payment links are routed to their own apps. Ordinary web
-/// links stay in Chrome. Wi-Fi credentials are offered to the system, Southeast
-/// Asian merchant codes (DuitNow, SGQR/PayNow, NETS, Touch 'n Go) go to Alipay
-/// for Alipay+ payment, and any other text is shown in the app.
+/// WeChat and Alipay links go to their own apps; payment codes from Southeast
+/// Asia, Japan and Korea go to Alipay for Alipay+ payment. Contacts, events,
+/// phone/SMS/e-mail/map links, Wi-Fi, authenticator and passkey codes go to the
+/// matching system app. Product codes, boarding passes, invoices, eSIM codes
+/// and other text open an in-app sheet. Web links open the installed app for
+/// the site when there is one, otherwise a browser.
 ScanTarget resolveScanTarget(String rawValue) {
   final value = rawValue.trim();
   final searchUri = Uri.https('www.google.com', '/search', <String, String>{
     'q': value,
   });
+  ScanTarget target(ScanDestination destination, [Uri? uri]) => ScanTarget(
+    rawValue: value,
+    uri: uri ?? searchUri,
+    destination: destination,
+  );
 
-  if (isWifiPayload(value)) {
-    return ScanTarget(
-      rawValue: value,
-      uri: searchUri,
-      destination: ScanDestination.wifi,
-    );
-  }
-
-  if (isPasskeyPayload(value)) {
-    return ScanTarget(
-      rawValue: value,
-      uri: searchUri,
-      destination: ScanDestination.passkey,
-    );
-  }
-
+  if (isWifiPayload(value)) return target(ScanDestination.wifi);
+  if (isPasskeyPayload(value)) return target(ScanDestination.passkey);
   if (isAuthenticatorPayload(value)) {
-    return ScanTarget(
-      rawValue: value,
-      uri: Uri.parse(value),
-      destination: ScanDestination.authenticator,
-    );
+    return target(ScanDestination.authenticator, Uri.parse(value));
   }
+  if (parseEsim(value) != null) return target(ScanDestination.esim);
+  if (parseContact(value) != null) return target(ScanDestination.contact);
+  if (parseEvent(value) != null) return target(ScanDestination.event);
+  if (parseCommunication(value) case final communication?) {
+    return target(switch (communication.kind) {
+      CommunicationKind.phone => ScanDestination.phone,
+      CommunicationKind.sms => ScanDestination.sms,
+      CommunicationKind.email => ScanDestination.email,
+      CommunicationKind.map => ScanDestination.map,
+    }, communication.uri);
+  }
+  if (parseBoardingPass(value) != null) {
+    return target(ScanDestination.boardingPass);
+  }
+  if (parseInvoice(value) != null) return target(ScanDestination.invoice);
 
   // Checked before URLs and domains: amounts such as "39.85" can make a payment
   // payload look like a domain name.
-  if (_isPaymentPayload(value)) {
-    return ScanTarget(
-      rawValue: value,
-      uri: searchUri,
-      destination: ScanDestination.alipay,
-    );
-  }
+  if (_isPaymentPayload(value)) return target(ScanDestination.alipay);
+  if (isProductCode(value)) return target(ScanDestination.product);
 
   final parsed = Uri.tryParse(value);
-
   if (parsed != null && _isWechatTarget(parsed) && !_isWechatArticle(parsed)) {
-    return ScanTarget(
-      rawValue: value,
-      uri: parsed,
-      destination: ScanDestination.wechat,
-    );
+    return target(ScanDestination.wechat, parsed);
   }
-
   if (parsed != null && _isAlipayTarget(parsed)) {
-    return ScanTarget(
-      rawValue: value,
-      uri: parsed,
-      destination: ScanDestination.alipay,
-    );
+    return target(ScanDestination.alipay, parsed);
   }
-
   if (parsed != null &&
       (parsed.scheme == 'http' || parsed.scheme == 'https') &&
       parsed.host.isNotEmpty) {
-    return ScanTarget(
-      rawValue: value,
-      uri: parsed,
-      destination: ScanDestination.chrome,
-    );
+    return target(ScanDestination.web, parsed);
   }
-
   if (_looksLikeDomain(value)) {
-    return ScanTarget(
-      rawValue: value,
-      uri: Uri.parse('https://$value'),
-      destination: ScanDestination.chrome,
-    );
+    return target(ScanDestination.web, Uri.parse('https://$value'));
   }
-
-  return ScanTarget(
-    rawValue: value,
-    uri: searchUri,
-    destination: ScanDestination.text,
-  );
+  return target(ScanDestination.text);
 }
 
 /// Codes that carry secrets: never stored in history, copied or searched.
 bool isSecretPayload(String value) =>
-    isAuthenticatorPayload(value) || isPasskeyPayload(value);
+    isAuthenticatorPayload(value) ||
+    isPasskeyPayload(value) ||
+    // One-time eSIM activation codes are copied on request, but not kept.
+    parseEsim(value) != null;
 
 /// Cross-device passkey sign-in codes (FIDO hybrid transport) shown by desktop
 /// browsers. QR alphanumeric mode uppercases the scheme, so match either case.
@@ -174,6 +192,15 @@ bool _isWechatArticle(Uri uri) =>
     uri.host.toLowerCase() == 'mp.weixin.qq.com' &&
     (uri.path == '/s' || uri.path.startsWith('/s/'));
 
+/// Merchant codes from wallets that accept Alipay+, plus UnionPay codes, which
+/// Alipay can also pay.
+const Set<String> _alipayPlusHosts = <String>{
+  'qr.tngdigital.com.my', // Touch 'n Go (Malaysia)
+  'qr.paypay.ne.jp', // PayPay (Japan)
+  'qr.kakaopay.com', // Kakao Pay (Korea)
+  'qr.95516.com', // UnionPay
+};
+
 bool _isAlipayTarget(Uri uri) {
   final scheme = uri.scheme.toLowerCase();
   final host = uri.host.toLowerCase();
@@ -182,8 +209,7 @@ bool _isAlipayTarget(Uri uri) {
   return scheme == 'alipays' ||
       host == 'alipay.com' ||
       host.endsWith('.alipay.com') ||
-      // Touch 'n Go merchant codes are payable with Alipay+.
-      host == 'qr.tngdigital.com.my';
+      _alipayPlusHosts.contains(host);
 }
 
 bool _looksLikeDomain(String value) {

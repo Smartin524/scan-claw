@@ -4,19 +4,11 @@ import 'package:android_intent_plus/android_intent.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'code_details.dart';
 import 'scan_target.dart';
 import 'wifi_payload.dart';
 
-enum LaunchOutcome {
-  chrome,
-  externalBrowser,
-  wechat,
-  alipay,
-  wifi,
-  authenticator,
-  passkey,
-  failed,
-}
+enum LaunchOutcome { app, browser, failed }
 
 class ScanResultLauncher {
   const ScanResultLauncher();
@@ -24,65 +16,207 @@ class ScanResultLauncher {
   static const _chromePackage = 'com.android.chrome';
   static const _wechatPackage = 'com.tencent.mm';
   static const _alipayPackage = 'com.eg.android.AlipayGphone';
+  static const _taobaoPackage = 'com.taobao.taobao';
   static const _wifiChannel = MethodChannel('com.saomaxia.saomaxia/wifi');
+
+  // Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER (Android 11+).
+  static const _requireNonBrowser = 0x00000400;
 
   Future<LaunchOutcome> open(String rawValue) async {
     final target = resolveScanTarget(rawValue);
+    final raw = target.rawValue;
 
-    // Never hand Wi-Fi credentials to the web search fallback.
-    if (target.destination == ScanDestination.wifi) {
-      return await _connectWifi(target.rawValue) ?? LaunchOutcome.failed;
-    }
-    // Secrets go only to the app registered for them, never to web search.
-    if (target.destination == ScanDestination.authenticator ||
-        target.destination == ScanDestination.passkey) {
-      return await _openSecretHandler(target.rawValue) ?? LaunchOutcome.failed;
-    }
+    final LaunchOutcome? outcome = switch (target.destination) {
+      // Never hand Wi-Fi credentials to the web search fallback.
+      ScanDestination.wifi => await _connectWifi(raw),
+      // Secrets go only to the app registered for them, never to web search.
+      ScanDestination.authenticator ||
+      ScanDestination.passkey => await _openSecretHandler(raw),
+      ScanDestination.contact => await _insertContact(raw),
+      ScanDestination.event => await _insertEvent(raw),
+      ScanDestination.phone => await _intent(
+        'android.intent.action.DIAL',
+        data: target.uri.toString(),
+      ),
+      ScanDestination.sms => await _intent(
+        'android.intent.action.SENDTO',
+        data: target.uri.toString(),
+        arguments: <String, Object>{
+          if (parseCommunication(raw)?.body case final body?
+              when body.isNotEmpty)
+            'sms_body': body,
+        },
+      ),
+      ScanDestination.email => await _intent(
+        'android.intent.action.SENDTO',
+        data: target.uri.toString(),
+      ),
+      ScanDestination.map => await _intent(
+        'android.intent.action.VIEW',
+        data: target.uri.toString(),
+      ),
+      ScanDestination.web => await openWeb(target.uri),
+      ScanDestination.wechat => await _openWeChat(target),
+      // Text reaches here only when the user picks "open with Alipay".
+      ScanDestination.alipay || ScanDestination.text => await _intent(
+        'android.intent.action.VIEW',
+        category: 'android.intent.category.BROWSABLE',
+        data: buildAlipayRoute(raw).toString(),
+        package: _alipayPackage,
+      ),
+      ScanDestination.product ||
+      ScanDestination.boardingPass ||
+      ScanDestination.invoice ||
+      ScanDestination.esim =>
+        throw StateError('${target.destination} is shown in an in-app sheet'),
+    };
+    if (outcome != null) return outcome;
 
-    if (Platform.isAndroid) {
-      final appOutcome = await _openAndroidApp(target);
-      if (appOutcome != null) return appOutcome;
-    }
-
-    return _openWebFallback(target);
+    // Codes with secrets or local actions have no sensible web fallback.
+    return switch (target.destination) {
+      ScanDestination.wechat ||
+      ScanDestination.alipay ||
+      ScanDestination.text => _openInBrowser(target.uri),
+      _ => LaunchOutcome.failed,
+    };
   }
 
-  Future<LaunchOutcome?> _openAndroidApp(ScanTarget target) async {
-    if (target.destination == ScanDestination.wechat &&
-        shouldOpenWeChatScanner(target.uri)) {
-      return _openWeChatScanner();
+  /// Opens the site's own app when one is installed (Taobao, Xiaohongshu,
+  /// WhatsApp, Grab, Google Maps, ...), otherwise Chrome, then any browser.
+  Future<LaunchOutcome> openWeb(Uri uri) async {
+    if (Platform.isAndroid) {
+      final app = await _intent(
+        'android.intent.action.VIEW',
+        category: 'android.intent.category.BROWSABLE',
+        data: uri.toString(),
+        flags: const <int>[_requireNonBrowser],
+      );
+      if (app != null) return app;
+
+      final chrome = await _intent(
+        'android.intent.action.VIEW',
+        category: 'android.intent.category.BROWSABLE',
+        data: uri.toString(),
+        package: _chromePackage,
+      );
+      if (chrome != null) return LaunchOutcome.browser;
     }
+    return _openInBrowser(uri);
+  }
 
-    final (package, data, outcome) = switch (target.destination) {
-      ScanDestination.wechat => (
-        _wechatPackage,
-        target.uri,
-        LaunchOutcome.wechat,
-      ),
-      ScanDestination.alipay || ScanDestination.text => (
-        _alipayPackage,
-        buildAlipayRoute(target.rawValue),
-        LaunchOutcome.alipay,
-      ),
-      ScanDestination.chrome => (
-        _chromePackage,
-        target.uri,
-        LaunchOutcome.chrome,
-      ),
-      ScanDestination.wifi ||
-      ScanDestination.authenticator ||
-      ScanDestination.passkey =>
-        throw StateError('${target.destination} is handled by open'),
-    };
+  /// Searches a product code in Taobao (app first), JD.com or Google.
+  Future<LaunchOutcome> searchProduct(ProductStore store, String code) async {
+    switch (store) {
+      case ProductStore.taobao:
+        final app = await _intent(
+          'android.intent.action.VIEW',
+          data:
+              'taobao://s.taobao.com/search?q=${Uri.encodeQueryComponent(code)}',
+          package: _taobaoPackage,
+        );
+        if (app != null) return app;
+        return openWeb(
+          Uri.https('s.taobao.com', '/search', <String, String>{'q': code}),
+        );
+      case ProductStore.jd:
+        return openWeb(
+          Uri.https('so.m.jd.com', '/ware/search.action', <String, String>{
+            'keyword': code,
+          }),
+        );
+      case ProductStore.google:
+        return openWeb(
+          Uri.https('www.google.com', '/search', <String, String>{'q': code}),
+        );
+    }
+  }
 
+  /// Opens the system's eSIM / SIM management screen.
+  Future<LaunchOutcome> openSimSettings() async {
+    for (final action in <String>[
+      'android.settings.MANAGE_ALL_SIM_PROFILES_SETTINGS',
+      'android.settings.WIRELESS_SETTINGS',
+    ]) {
+      if (await _intent(action) != null) return LaunchOutcome.app;
+    }
+    return LaunchOutcome.failed;
+  }
+
+  Future<LaunchOutcome?> _openWeChat(ScanTarget target) {
+    if (shouldOpenWeChatScanner(target.uri)) return _openWeChatScanner();
+    return _intent(
+      'android.intent.action.VIEW',
+      category: 'android.intent.category.BROWSABLE',
+      data: target.uri.toString(),
+      package: _wechatPackage,
+    );
+  }
+
+  Future<LaunchOutcome?> _insertContact(String raw) {
+    final card = parseContact(raw);
+    if (card == null) return Future<LaunchOutcome?>.value();
+    final notes = <String>[card.url, card.note].where((v) => v.isNotEmpty);
+    // ContactsContract.Intents.Insert extras.
+    return _intent(
+      'android.intent.action.INSERT',
+      type: 'vnd.android.cursor.dir/contact',
+      arguments: <String, Object>{
+        if (card.name.isNotEmpty) 'name': card.name,
+        for (final (index, key)
+            in const <String>[
+              'phone',
+              'secondary_phone',
+              'tertiary_phone',
+            ].indexed)
+          if (index < card.phones.length) key: card.phones[index],
+        if (card.email.isNotEmpty) 'email': card.email,
+        if (card.organization.isNotEmpty) 'company': card.organization,
+        if (card.title.isNotEmpty) 'job_title': card.title,
+        if (card.address.isNotEmpty) 'postal': card.address,
+        if (notes.isNotEmpty) 'notes': notes.join('\n'),
+      },
+    );
+  }
+
+  Future<LaunchOutcome?> _insertEvent(String raw) {
+    final event = parseEvent(raw);
+    if (event == null) return Future<LaunchOutcome?>.value();
+    // CalendarContract extras.
+    return _intent(
+      'android.intent.action.INSERT',
+      data: 'content://com.android.calendar/events',
+      arguments: <String, Object>{
+        if (event.title.isNotEmpty) 'title': event.title,
+        if (event.location.isNotEmpty) 'eventLocation': event.location,
+        if (event.description.isNotEmpty) 'description': event.description,
+        'beginTime': event.start.millisecondsSinceEpoch,
+        if (event.end case final end?) 'endTime': end.millisecondsSinceEpoch,
+        'allDay': event.allDay,
+      },
+    );
+  }
+
+  /// Launches an intent; null when no app can handle it.
+  Future<LaunchOutcome?> _intent(
+    String action, {
+    String? data,
+    String? type,
+    String? category,
+    String? package,
+    List<int>? flags,
+    Map<String, Object>? arguments,
+  }) async {
     try {
       await AndroidIntent(
-        action: 'android.intent.action.VIEW',
-        category: 'android.intent.category.BROWSABLE',
-        data: data.toString(),
+        action: action,
+        data: data,
+        type: type,
+        category: category,
         package: package,
+        flags: flags,
+        arguments: arguments,
       ).launch();
-      return outcome;
+      return LaunchOutcome.app;
     } on PlatformException {
       return null;
     }
@@ -97,7 +231,7 @@ class ScanResultLauncher {
           'LauncherUI.Shortcut.LaunchType': 'launch_type_scan_qrcode',
         },
       ).launch();
-      return LaunchOutcome.wechat;
+      return LaunchOutcome.app;
     } on PlatformException {
       return null;
     }
@@ -112,9 +246,7 @@ class ScanResultLauncher {
         action: 'android.intent.action.VIEW',
         data: data,
       ).launch();
-      return isPasskeyPayload(data)
-          ? LaunchOutcome.passkey
-          : LaunchOutcome.authenticator;
+      return LaunchOutcome.app;
     } on PlatformException {
       return null;
     }
@@ -132,7 +264,7 @@ class ScanResultLauncher {
             'security': wifi.security,
             'hidden': wifi.hidden,
           });
-      if (added == true) return LaunchOutcome.wifi;
+      if (added == true) return LaunchOutcome.app;
     } on PlatformException {
       // Fall back to the system Wi-Fi list below.
     }
@@ -146,31 +278,32 @@ class ScanResultLauncher {
       await const AndroidIntent(
         action: 'android.settings.WIFI_SETTINGS',
       ).launch();
-      return LaunchOutcome.wifi;
+      return LaunchOutcome.app;
     } on PlatformException {
       return null;
     }
   }
 
-  Future<LaunchOutcome> _openWebFallback(ScanTarget target) async {
-    final fallbackUri =
-        target.uri.scheme == 'http' || target.uri.scheme == 'https'
-            ? target.uri
+  Future<LaunchOutcome> _openInBrowser(Uri uri) async {
+    final webUri =
+        uri.scheme == 'http' || uri.scheme == 'https'
+            ? uri
             : Uri.https('www.google.com', '/search', <String, String>{
-              'q': target.rawValue,
+              'q': uri.toString(),
             });
-
     try {
       final launched = await launchUrl(
-        fallbackUri,
+        webUri,
         mode: LaunchMode.externalApplication,
       );
-      return launched ? LaunchOutcome.externalBrowser : LaunchOutcome.failed;
+      return launched ? LaunchOutcome.browser : LaunchOutcome.failed;
     } on PlatformException {
       return LaunchOutcome.failed;
     }
   }
 }
+
+enum ProductStore { taobao, jd, google }
 
 bool shouldOpenWeChatScanner(Uri uri) {
   if (_isDirectWeChatPayment(uri) || _isDirectMiniProgram(uri)) {

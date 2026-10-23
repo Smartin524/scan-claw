@@ -7,6 +7,9 @@ import '../theme/app_colors.dart';
 import 'scan_history.dart';
 import 'scan_target.dart';
 
+const Color _systemColor = Color(0xFF0A9DB8);
+const Color _detailsColor = Color(0xFFFF9500);
+
 class ScanHistoryPage extends StatefulWidget {
   const ScanHistoryPage({required this.entries, this.pageSize = 12, super.key})
     : assert(pageSize > 0);
@@ -105,13 +108,23 @@ class _HistoryRow extends StatelessWidget {
         Icons.account_balance_wallet_rounded,
         const Color(0xFF1677FF),
       ),
-      ScanDestination.chrome => (Icons.language_rounded, AppColors.brand),
+      ScanDestination.web => (Icons.language_rounded, AppColors.brand),
       ScanDestination.wifi => (Icons.wifi_rounded, const Color(0xFF7C5CFF)),
       ScanDestination.passkey => (Icons.key_rounded, const Color(0xFF0FA968)),
       ScanDestination.authenticator => (
         Icons.verified_user_rounded,
         const Color(0xFF0FA968),
       ),
+      ScanDestination.esim => (Icons.sim_card_rounded, _systemColor),
+      ScanDestination.contact => (Icons.person_add_rounded, _systemColor),
+      ScanDestination.event => (Icons.event_rounded, _systemColor),
+      ScanDestination.phone => (Icons.call_rounded, _systemColor),
+      ScanDestination.sms => (Icons.sms_rounded, _systemColor),
+      ScanDestination.email => (Icons.mail_rounded, _systemColor),
+      ScanDestination.map => (Icons.place_rounded, _systemColor),
+      ScanDestination.product => (Icons.shopping_bag_rounded, _detailsColor),
+      ScanDestination.boardingPass => (Icons.flight_rounded, _detailsColor),
+      ScanDestination.invoice => (Icons.receipt_long_rounded, _detailsColor),
       ScanDestination.text => (Icons.notes_rounded, const Color(0xFF8E8E93)),
     };
 
